@@ -69,11 +69,14 @@ function listings() {
     { id: '7651005', year: 2018, km: 76000, k: 0.93 },
     { id: '7651006', year: 2014, km: 230000, k: 1.02 },
     { id: '7651007', year: 2016, km: 145500, k: 0.86 },  // eyni maşın, təkrar elan
+    { id: '7651008', year: 2016, km: 138000, k: 1.04 },  // bazarlıq təklifi: çoxdan satılmır, qiyməti endirilib
+    { id: '7651009', year: 2017, km: 64000, k: 0.62, market: 'Amerika', damaged: true },  // xəbərdarlıq nümunəsi
   ];
   const handRecs = hand.map((h, i) => ({
     id: h.id, model: 'prius', title: P.title, year: h.year, km: h.km, engine: 1.8,
     price: Math.round((fairPrice(P, h.year, h.km) * h.k) / 100) * 100, cur: 'AZN',
-    city: CITIES[i % 6], when: WHEN[i % 6], hue: [210, 30, 0, 160, 260, 90, 200][i],
+    city: CITIES[i % 6], when: WHEN[i % 6], hue: [210, 30, 0, 160, 260, 90, 200, 120, 340][i],
+    market: h.market, damaged: !!h.damaged,
   }));
   handRecs.splice(4, 0, { id: '7651099', model: 'mirai', title: 'Toyota Mirai', year: 2021, km: 41000, engine: null, price: 58500, cur: 'AZN', city: 'Bakı', when: 'bugün 10:10', hue: 300 });
   // Camry: bir az baha olan nümunə əsas səhifəyə
@@ -246,4 +249,70 @@ function detailPage(id) {
   </main></body></html>`;
 }
 
-module.exports = { listings, searchPageFor, detailPage, MODELS };
+// Yaddaşa əvvəlcədən yazılan demo tarixçə: son 10 həftədə görülmüş Prius elanları (trend qrafiki üçün),
+// bazar həftədə ~0.6% ucuzlaşıb. Əsas elanların öz qiymət tarixçəsi də buradadır.
+function seedListings(now) {
+  const DAY = 864e5;
+  const WEEK = 7 * DAY;
+  const r = rng(7);
+  const rec = (l, extra) => Object.assign({
+    id: l.id, key: l.title.toLowerCase(), title: l.title, year: l.year, engine: l.engine, km: l.km,
+    price: l.price, cur: l.cur, city: l.city, url: `https://turbo.az/autos/${l.id}-${l.title.toLowerCase().replace(/\s+/g, '-')}`,
+  }, extra);
+  const out = {};
+  const hand = new Set(['7654321', '7651007', '7651008', '7651009']);
+  for (const l of listings()) {
+    if (l.model !== 'prius' || hand.has(l.id) || l.year < 2013 || l.year > 2019 || r() < 0.25) continue;
+    const weeks = [];
+    const first = 3 + Math.floor(r() * 8); // 3–10 həftə əvvəl görülüb
+    for (let w = first; w >= 1; w -= 1 + Math.floor(r() * 2)) weeks.push(w);
+    const history = weeks.map((w) => ({
+      t: now - w * WEEK - Math.floor(r() * 3) * DAY,
+      price: Math.round((l.price * (1 + 0.006 * w)) / 100) * 100,
+      cur: l.cur,
+    }));
+    history.push({ t: now - 2 * DAY, price: l.price, cur: l.cur });
+    out[l.id] = rec(l, { firstSeen: history[0].t, lastSeen: now - 2 * DAY, history });
+  }
+  const byId = Object.fromEntries(listings().map((l) => [l.id, l]));
+  const main = byId['7654321'];
+  out[main.id] = rec(main, {
+    firstSeen: now - 26 * DAY, lastSeen: now - 2 * DAY,
+    history: [
+      { t: now - 26 * DAY, price: Math.round((main.price * 1.1) / 100) * 100, cur: 'AZN' },
+      { t: now - 11 * DAY, price: Math.round((main.price * 1.045) / 100) * 100, cur: 'AZN' },
+      { t: now - 4 * DAY, price: main.price, cur: 'AZN' },
+    ],
+  });
+  const slow = byId['7651008'];
+  out[slow.id] = rec(slow, {
+    firstSeen: now - 34 * DAY, lastSeen: now - 1 * DAY,
+    history: [
+      { t: now - 34 * DAY, price: Math.round((slow.price * 1.08) / 100) * 100, cur: 'AZN' },
+      { t: now - 9 * DAY, price: slow.price, cur: 'AZN' },
+    ],
+  });
+  return out;
+}
+
+// Popup üçün demo izləmə siyahısı.
+function seedWatchlist(now) {
+  const DAY = 864e5;
+  const byId = Object.fromEntries(listings().map((l) => [l.id, l]));
+  const entry = (l, first, status, addedDaysAgo) => ({
+    id: l.id, url: `https://turbo.az/autos/${l.id}`, title: l.title, year: l.year,
+    addedAt: now - addedDaysAgo * DAY, firstPrice: first, price: l.price, cur: l.cur,
+    checkedAt: now - 3 * 3600e3, status,
+    history: [{ t: now - addedDaysAgo * DAY, price: first, cur: l.cur }].concat(first !== l.price ? [{ t: now - 2 * DAY, price: l.price, cur: l.cur }] : []),
+  });
+  const a = byId['7651008'];
+  const b = byId['7651110'];
+  const c = byId['7651005'];
+  return {
+    [a.id]: entry(a, Math.round((a.price * 1.08) / 100) * 100, 'active', 12),
+    [b.id]: entry(b, b.price, 'active', 5),
+    [c.id]: entry(c, c.price, 'gone', 20),
+  };
+}
+
+module.exports = { listings, searchPageFor, detailPage, seedListings, seedWatchlist, MODELS };

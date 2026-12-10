@@ -228,3 +228,34 @@ Qeydlər:
 
 Real ixracla ölçmə hələ edilməyib: popup-dakı "Məlumatı ixrac et (JSON)" düyməsi ilə fayl alıb
 `node scripts/eval.js <fayl> --variant=v1,current` işlətmək lazımdır.
+
+## Mərhələ 6–7: yekun (v2.0.0)
+
+Mərhələ 6 modelə toxunmur (bazarlıq təklifi, trend, dəyər itirmə və kalkulyator eyni `estimate()` nəticəsindən istifadə edir),
+ona görə rəqəmlər Mərhələ 5 ilə eynidir. Yekun ölçmə (`--variant=v1,current`):
+
+| Dəst | Metrik | v1 (baseline) | v2.0.0 |
+|---|---|---|---|
+| Standart: 10 dəst, xüsusiyyət payı 35% | MdAPE | 7.56% | **6.38%** |
+| | MAPE | 13.29% | **11.62%** |
+| | Əhatə | 71.0% | **75.7%** |
+| | MdAPE\* (həqiqi dəyərə görə) | 4.89% | **3.73%** |
+| | Hökm düz / tərs | 80.3% / 6.0% | **84.9% / 5.1%** |
+| Az elan: 20 dəst, `--n=150` | MdAPE / əhatə | 8.40% / 32.2% | **6.76% / 36.4%** |
+| | MdAPE\* | 5.76% | **4.59%** |
+| Xüsusiyyətlər çox bilinir: `--featureShare=0.8` | MdAPE / əhatə | 7.56% / 71.0% | **5.50% / 72.1%** |
+| | MdAPE\* | 4.89% | **3.08%** |
+| | Hökm düz / tərs | 80.3% / 6.0% | **91.6% / 2.2%** |
+
+Ölçülüb, amma saxlanılmayan dəyişikliklər (ətraflı yuxarıdakı bölmələrdə):
+- köhnə qeydlərə yaşa görə azalan çəki (τ = 60 gün) — MdAPE pisləşdi, `ageTau: Infinity`;
+- əmsalları yalnız təzə elanlarla fit etmək — pis;
+- yalnız shrinkage (ierarxiyasız) — çox elanda pis;
+- yürüşün hissə-hissə və loqarifmik forması — qarışıq / pis, xətti qaldı;
+- tez yox olan elanlara əlavə çəki (satış siqnalı) — təsiri yoxdur, söndürüldü.
+
+Trend xətti (`trend()`): "Son 8 həftədə" rəqəmi iki həftənin medianları fərqi yox, həftəlik medianlardan keçən
+çəkili xəttin meylidir: hər həftəyə fərqli elanlar düşdüyü üçün ayrı-ayrı medianlar ±2–3% səs-küylüdür.
+
+Rəy hesabatı: ixrac faylında "Bu hökm səhvdir?" rəyləri varsa, `node scripts/eval.js <fayl>` paneldə göstərilmiş
+hökmün və hazırkı modelin hökmünün istifadəçi rəyi ilə nə qədər üst-üstə düşdüyünü və qarışıqlıq cədvəlini göstərir.

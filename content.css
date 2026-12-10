@@ -149,6 +149,8 @@
 .bz-gauge__own--suspicious { background: #e07a10; }
 .bz-gauge__labels { position: relative; height: 18px; margin-top: 4px; font-size: 11.5px; color: #6b7484; }
 .bz-gauge__labels span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.bz-gauge__labels.is-tight .bz-gauge__lo { transform: translateX(calc(-100% + 4px)); }
+.bz-gauge__labels.is-tight .bz-gauge__hi { transform: translateX(-4px); }
 
 .bz-flags { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
 .bz-flag { padding: 7px 10px 7px 30px; border-radius: 10px; position: relative; font-size: 12.5px; }

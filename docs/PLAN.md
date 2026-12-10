@@ -253,10 +253,10 @@ Sabit ±7% hər model üçün eyni işləmir. Hökm üçün:
 
 ## Yoxlama siyahısı
 
-- [ ] 1. Eval: ixrac, `scripts/eval.js`, sintetik məlumat, `docs/EVAL.md`
-- [ ] 2. Köhnə qeydlər (çəki + limit) və dublikatlar
-- [ ] 3. Elan səhifəsində hədəfli axtarış
-- [ ] 4. Əlavə xüsusiyyətlər: parser, müqayisə, xəbərdarlıqlar, komparator oxuma ayarı
-- [ ] 5. Model: Huber, shrinkage, ierarxik standart dəyərlər, mühərrik/yürüş, persentil, satış siqnalı
-- [ ] 6. Funksiyalar: izləmə + bildiriş, bazarlıq təklifi, sıralama, trend, dəyər itirmə, kalkulyator, rəy
-- [ ] 7. Demo, ekran görüntüləri, README, PRIVACY, versiya 2.0.0
+- [x] 1. Eval: ixrac, `scripts/eval.js`, sintetik məlumat, `docs/EVAL.md`
+- [x] 2. Köhnə qeydlər (çəki + limit) və dublikatlar
+- [x] 3. Elan səhifəsində hədəfli axtarış
+- [x] 4. Əlavə xüsusiyyətlər: parser, müqayisə, xəbərdarlıqlar, komparator oxuma ayarı
+- [x] 5. Model: Huber, shrinkage, ierarxik standart dəyərlər, mühərrik/yürüş, persentil, satış siqnalı
+- [x] 6. Funksiyalar: izləmə + bildiriş, bazarlıq təklifi, sıralama, trend, dəyər itirmə, kalkulyator, rəy
+- [x] 7. Demo, ekran görüntüləri, README, PRIVACY, versiya 2.0.0

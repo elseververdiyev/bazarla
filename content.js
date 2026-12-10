@@ -443,9 +443,10 @@
         h('div', { class: 'bz-gauge__fair', style: `left:${pos(e.fair)}` }),
         h('div', { class: `bz-gauge__own bz-gauge__own--${v.cls}`, style: `left:${pos(e.own)}` })
       ),
-      h('div', { class: 'bz-gauge__labels' },
-        h('span', { style: `left:${pos(e.low)}` }, money(e.low)),
-        h('span', { style: `left:${pos(e.high)}` }, money(e.high))
+      // Zolaq darsa, etiketlər üst-üstə düşməsin: aşağı həddi sola, yuxarı həddi sağa çək.
+      h('div', { class: 'bz-gauge__labels' + (parseFloat(pos(e.high)) - parseFloat(pos(e.low)) < 26 ? ' is-tight' : '') },
+        h('span', { class: 'bz-gauge__lo', style: `left:${pos(e.low)}` }, money(e.low)),
+        h('span', { class: 'bz-gauge__hi', style: `left:${pos(e.high)}` }, money(e.high))
       )
     );
   }
