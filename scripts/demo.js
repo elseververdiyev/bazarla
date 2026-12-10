@@ -19,8 +19,8 @@ function rng(seed) {
 }
 
 const MODELS = {
-  prius: { title: 'Toyota Prius', base: 27000, ref: 2016, engines: [1.8], years: [2013, 2019], n: 62 },
-  camry: { title: 'Toyota Camry', base: 38000, ref: 2017, engines: [2.5, 3.5], years: [2014, 2020], n: 30 },
+  prius: { title: 'Toyota Prius', base: 27000, ref: 2016, engines: [1.5, 1.8, 1.8], years: [2006, 2023], n: 150 },
+  camry: { title: 'Toyota Camry', base: 38000, ref: 2017, engines: [2.5, 3.5], years: [2012, 2022], n: 40 },
 };
 
 function fairPrice(m, year, km) {
@@ -108,11 +108,30 @@ const BASE_CSS = `
   h2 { font-size: 20px; margin: 4px 0 4px; }
   .sub { color: #777; margin-bottom: 14px; font-size: 13px; }
   .filters { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
-  .filters span { background: #fff; border: 1px solid #e1e3e8; border-radius: 8px; padding: 7px 12px; color: #555; font-size: 13px; }
+  .filters span, .filters select { background: #fff; border: 1px solid #e1e3e8; border-radius: 8px; padding: 7px 12px; color: #555; font: 13px Inter, system-ui, sans-serif; }
 `;
 
-function searchPage(page) {
-  const all = listings();
+// Demo axtarış formasının filtrləri (Turbo.az-ın real parametr adları yoxlanılmayıb, bax README).
+const YEARS = Array.from({ length: 30 }, (_, i) => 2025 - i);
+const VOLUMES = [1000, 1200, 1400, 1500, 1600, 1800, 2000, 2200, 2400, 2500, 3000, 3500];
+const sel = (name, label, values, fmtv) =>
+  `<select name="${name}"><option value="">${label}</option>${values.map((v) => `<option value="${v}">${fmtv ? fmtv(v) : v}</option>`).join('')}</select>`;
+
+function filterListings(q) {
+  const num = (k) => (q[k] != null && q[k] !== '' ? +q[k] : null);
+  return listings().filter((l) => {
+    if (q['q[model][]'] && l.model !== q['q[model][]']) return false;
+    if (num('q[year_from]') != null && l.year < num('q[year_from]')) return false;
+    if (num('q[year_to]') != null && l.year > num('q[year_to]')) return false;
+    const cc = l.engine ? Math.round(l.engine * 1000) : null;
+    if (num('q[engine_volume_from]') != null && !(cc >= num('q[engine_volume_from]'))) return false;
+    if (num('q[engine_volume_to]') != null && !(cc <= num('q[engine_volume_to]'))) return false;
+    return true;
+  });
+}
+
+function searchPage(page, q) {
+  const all = filterListings(q || {});
   const items = all.slice((page - 1) * PER_PAGE, page * PER_PAGE);
   return `<!DOCTYPE html><html lang="az"><head><meta charset="utf-8"><title>Demo — Toyota elanları</title>
   <style>${BASE_CSS}
@@ -136,7 +155,10 @@ function searchPage(page) {
   <main>
     <h2>Toyota</h2>
     <div class="sub">${all.length} elan · səhifə ${page}</div>
-    <div class="filters"><span>Marka: Toyota</span><span>Model: hamısı</span><span>Qiymət, ₼</span><span>Buraxılış ili</span><span>Yürüş</span></div>
+    <form class="filters" action="/autos" method="get"><span>Marka: Toyota</span><span>Model: hamısı</span><span>Qiymət, ₼</span>
+      ${sel('q[year_from]', 'İl, min.', YEARS)}${sel('q[year_to]', 'İl, maks.', YEARS)}
+      ${sel('q[engine_volume_from]', 'Həcm, min.', VOLUMES, (v) => (v / 1000).toFixed(1) + ' L')}${sel('q[engine_volume_to]', 'Həcm, maks.', VOLUMES, (v) => (v / 1000).toFixed(1) + ' L')}
+      <span>Yürüş</span></form>
     <div class="products">${items.map(card).join('')}</div>
     <div class="pager"><a href="/autos?page=1">1</a><a href="/autos?page=2">2</a><a href="/autos?page=3">3</a><a href="/autos?page=4">4</a></div>
   </main></body></html>`;
@@ -145,8 +167,10 @@ function searchPage(page) {
 function searchPageFor(url) {
   const u = new URL(url);
   const page = Math.max(1, parseInt(u.searchParams.get('page') || '1', 10));
-  if ((page - 1) * PER_PAGE >= listings().length) return null;
-  return searchPage(page);
+  const q = Object.fromEntries(u.searchParams.entries());
+  const n = filterListings(q).length;
+  if (page > 1 && (page - 1) * PER_PAGE >= n) return null;
+  return searchPage(page, q);
 }
 
 function detailPage(id) {

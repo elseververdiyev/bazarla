@@ -6,10 +6,12 @@
   const P = globalThis.BazarlaParse;
   const S = globalThis.BazarlaStats;
   const ST = globalThis.BazarlaStore;
+  const U = globalThis.BazarlaUrl;
 
   const FALLBACK_RATES = { USD: 1.7, EUR: 1.9 };
   const SEARCH_CACHE_MS = 6 * 60 * 60 * 1000;
   const FETCH_GAP_MS = 1200;
+  const FILTER_RETRY_MS = 7 * 24 * 60 * 60 * 1000; // işləməyən filtri 7 gündən sonra yenidən yoxla
 
   const state = { settings: null, rates: FALLBACK_RATES, all: {} };
 
@@ -115,9 +117,12 @@
   }
 
   // baseUrl-in səhifəsindən başlayaraq ardıcıl `pages` səhifəni oxuyur (açıq olan səhifə istisna).
+  // Qaytarır: { recs: oxunan elanlar, fetched: şəbəkədən oxunan səhifə sayı, cached: keşdə olduğu üçün buraxılan }
   async function fetchListPages(baseUrl, pages) {
     const { fetchedSearches = {} } = await chrome.storage.local.get('fetchedSearches');
     const found = [];
+    let fetched = 0;
+    let cached = 0;
     const here = normUrl(location.href);
     const start = parseInt(new URL(baseUrl, location.origin).searchParams.get('page'), 10) || 1;
     for (let p = start; p < start + pages; p++) {
@@ -125,8 +130,12 @@
       u.searchParams.set('page', String(p));
       const key = normUrl(u.href);
       if (key === here) continue;
-      if (fetchedSearches[key] && Date.now() - fetchedSearches[key] < SEARCH_CACHE_MS) continue;
+      if (fetchedSearches[key] && Date.now() - fetchedSearches[key] < SEARCH_CACHE_MS) {
+        cached++;
+        continue;
+      }
       try {
+        fetched++;
         const r = await fetch(key, { credentials: 'include' });
         if (!r.ok) break;
         const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
@@ -142,7 +151,40 @@
     // Köhnə keş qeydlərini təmizlə
     for (const [k, t] of Object.entries(fetchedSearches)) if (Date.now() - t > SEARCH_CACHE_MS) delete fetchedSearches[k];
     await chrome.storage.local.set({ fetchedSearches });
-    return found;
+    return { recs: found, fetched, cached };
+  }
+
+  // ---------- hədəfli axtarışın filtr parametrləri ----------
+
+  // Axtarış səhifəsindəki formadan il və mühərrik filtrlərinin adlarını oxuyub yadda saxlayır.
+  async function learnFilterParams(doc) {
+    const fields = [...doc.querySelectorAll('form [name^="q["]')].map((el) => ({
+      name: el.getAttribute('name'),
+      values: el.tagName === 'SELECT' ? [...el.options].map((o) => o.value).filter(Boolean) : [],
+    }));
+    const found = U.discoverFilterParams(fields);
+    if (!found) return;
+    const { filterParams } = await chrome.storage.local.get('filterParams');
+    const same = filterParams && ['yearFrom', 'yearTo', 'engineFrom', 'engineTo', 'engineUnit'].every((k) => filterParams.params[k] === found[k]);
+    if (same) return;
+    await chrome.storage.local.set({ filterParams: { params: found, broken: {}, learnedAt: Date.now() } });
+  }
+
+  async function getFilterParams() {
+    const { filterParams } = await chrome.storage.local.get('filterParams');
+    const fp = filterParams || { params: U.CANDIDATES, broken: {} };
+    const broken = {};
+    for (const [k, t] of Object.entries(fp.broken || {})) if (Date.now() - t < FILTER_RETRY_MS) broken[k] = t;
+    return { params: fp.params, broken };
+  }
+
+  async function markBroken(params, check) {
+    const { filterParams } = await chrome.storage.local.get('filterParams');
+    const fp = filterParams || { params, broken: {} };
+    fp.broken = Object.assign({}, fp.broken);
+    if (check.year === false) fp.broken.year = Date.now();
+    if (check.engine === false) fp.broken.engine = Date.now();
+    await chrome.storage.local.set({ filterParams: fp });
   }
 
   // ---------- siyahı səhifəsi ----------
@@ -227,9 +269,10 @@
     renderBadges(cards);
 
     const pages = state.settings.extraPages;
+    learnFilterParams(document).catch(() => {});
     if (pages > 0) {
       status(`Bazarla: oxşar elanlar oxunur…`, true);
-      const more = await fetchListPages(location.href, pages + 1);
+      const { recs: more } = await fetchListPages(location.href, pages + 1);
       if (more.length) {
         state.all = await ST.upsertMany(uniq(more));
         renderBadges(cards);
@@ -393,9 +436,29 @@
     const pages = d.searchUrl ? state.settings.extraPages + 1 : 0;
     mountPanel(panel(d.rec, estimateFor(d.rec), pages > 0), d.priceEl);
     if (pages > 0) {
-      const more = await fetchListPages(absUrl(d.searchUrl), pages);
-      if (more.length) state.all = await ST.upsertMany(uniq(more));
+      await fetchComparables(d.rec, absUrl(d.searchUrl), pages);
       mountPanel(panel(d.rec, estimateFor(d.rec), false), d.priceEl);
+    }
+  }
+
+  // Əvvəlcə hədəfli axtarış (il ±2, mühərrik ±0.2 L). Nəticə 5 elandan azdırsa və ya filtr
+  // işləməyibsə, bütün modelin səhifələri oxunur (köhnə üsul).
+  async function fetchComparables(rec, modelUrl, pages) {
+    const { params, broken } = await getFilterParams();
+    const targeted = U.targetedSearchUrl(modelUrl, rec, params, broken);
+    let needFallback = !targeted;
+    if (targeted) {
+      const got = await fetchListPages(targeted, pages);
+      if (got.recs.length) state.all = await ST.upsertMany(uniq(got.recs));
+      const check = U.filterCheck(got.recs, rec);
+      if (check.year === false || check.engine === false) await markBroken(params, check);
+      // Filtr nəzərə alınmayıbsa, gələn səhifələr onsuz da bütün modelin siyahısıdır: təkrar oxumağa ehtiyac yoxdur.
+      // Hamısı keşdədirsə, nəticələr artıq yaddaşdadır.
+      needFallback = got.fetched > 0 ? check.year !== false && check.relevant < S.DEFAULTS.minForVerdict : !estimateFor(rec).ok;
+    }
+    if (needFallback) {
+      const { recs } = await fetchListPages(modelUrl, pages);
+      if (recs.length) state.all = await ST.upsertMany(uniq(recs));
     }
   }
 
