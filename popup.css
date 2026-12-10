@@ -64,6 +64,7 @@ button {
 }
 button.ghost { color: var(--accent); border-color: #c9d6fb; background: var(--accent-soft); }
 button.danger { color: var(--danger); border-color: #f6c6c2; background: #fff; }
+button.wide { width: 100%; margin-top: 8px; }
 button:hover { filter: brightness(0.97); }
 
 .legend-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 12px; }

@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "screenshots": "node scripts/screenshots.js",
-    "icons": "node scripts/icons.js"
+    "icons": "node scripts/icons.js",
+    "eval": "node scripts/eval.js --synthetic --seeds=5"
   },
   "license": "CC-BY-NC-ND-4.0"
 }

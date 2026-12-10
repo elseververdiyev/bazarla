@@ -1,0 +1,192 @@
+// Bazarla — modelin dəqiqliyini ölçür (leave-one-out).
+//
+//   node scripts/eval.js <export.json> [--variant=current] [--usd=1.7 --eur=1.9] [--json]
+//   node scripts/eval.js --synthetic [--seeds=5] [--variant=v1,current]
+//
+// Hər qeyd üçün qalan qeydlərlə bazar qiyməti hesablanır və elanın öz qiyməti ilə müqayisə olunur.
+// Qeyd yalnız o vaxt məlum olan elanlarla qiymətləndirilir: "indi" = qeydin son görülmə vaxtı,
+// müqayisəyə yalnız bu vaxtdan əvvəl görülmüş elanlar düşür.
+//
+// Metriklər:
+//   MdAPE  — median mütləq faiz xətası, |bazar − qiymət| / qiymət
+//   MAPE   — orta mütləq faiz xətası
+//   əhatə  — hökm verilə bilən elanların payı (ok: true)
+//   MdAPE* — yalnız sintetik məlumatda: həqiqi (səs-küysüz) dəyərə görə xəta
+
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const S = require('../lib/stats.js');
+
+// Müqayisə üçün variantlar: stats.js-ə ötürülən opts.
+// "current" — kodun hazırkı standart ayarları; "v1" — ilk versiyanın üsulu.
+const VARIANTS = {
+  current: {},
+  v1: {},
+};
+VARIANTS.baseline = VARIANTS.v1;
+
+const VERDICTS = ['cheap', 'normal', 'expensive', 'suspicious'];
+const VERDICT_AZ = { cheap: 'ucuz', normal: 'normal', expensive: 'baha', suspicious: 'şübhəli' };
+
+function median(xs) {
+  if (!xs.length) return NaN;
+  const s = xs.slice().sort((a, b) => a - b);
+  const m = (s.length - 1) / 2;
+  return (s[Math.floor(m)] + s[Math.ceil(m)]) / 2;
+}
+
+function mean(xs) {
+  return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN;
+}
+
+// Bir məlumat dəsti üçün leave-one-out. Hər qeyd üçün nəticə qaytarır.
+function evaluate(records, rates, opts) {
+  const out = [];
+  for (const t of records) {
+    const now = t.lastSeen || Date.now();
+    const pool = records.filter((r) => r.id !== t.id && (!r.firstSeen || r.firstSeen <= now));
+    const e = S.estimate(t, pool, rates, Object.assign({}, opts, { now }));
+    const own = S.priceOf(t, rates);
+    const row = { id: t.id, key: t.key, ok: !!e.ok };
+    if (e.ok) {
+      row.ape = Math.abs(e.fair - own) / own;
+      row.verdict = e.verdict;
+      if (t.trueFair > 0) row.apeTrue = Math.abs(e.fair - t.trueFair) / t.trueFair;
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+function summarize(rows) {
+  const ok = rows.filter((r) => r.ok);
+  const apes = ok.map((r) => r.ape);
+  const trues = ok.filter((r) => r.apeTrue != null).map((r) => r.apeTrue);
+  const dist = {};
+  for (const v of VERDICTS) dist[v] = ok.length ? ok.filter((r) => r.verdict === v).length / ok.length : 0;
+  return {
+    n: rows.length,
+    coverage: rows.length ? ok.length / rows.length : 0,
+    mdape: median(apes),
+    mape: mean(apes),
+    mdapeTrue: trues.length ? median(trues) : null,
+    dist,
+  };
+}
+
+function report(rows, topN) {
+  const byKey = new Map();
+  for (const r of rows) {
+    if (!byKey.has(r.key)) byKey.set(r.key, []);
+    byKey.get(r.key).push(r);
+  }
+  const models = [...byKey.entries()]
+    .sort((a, b) => b[1].length - a[1].length)
+    .slice(0, topN || 10)
+    .map(([key, rs]) => Object.assign({ key }, summarize(rs)));
+  return { overall: summarize(rows), models };
+}
+
+// İxrac faylını oxuyur. Həm { listings: [...] }, həm də köhnə { id: qeyd } formatını qəbul edir.
+function loadExport(file) {
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  let listings = data.listings || data;
+  if (!Array.isArray(listings)) listings = Object.values(listings);
+  listings = listings.filter((r) => r && r.id && r.key);
+  const rates = data.rates && data.rates.USD ? { USD: data.rates.USD, EUR: data.rates.EUR } : null;
+  return { listings, rates, feedback: data.feedback || [] };
+}
+
+function parseArgs(argv) {
+  const args = { files: [], variants: ['current'], seeds: 5, json: false };
+  for (const a of argv) {
+    const m = a.match(/^--([^=]+)(?:=(.*))?$/);
+    if (!m) args.files.push(a);
+    else if (m[1] === 'variant') args.variants = m[2].split(',').filter(Boolean);
+    else if (m[1] === 'seeds') args.seeds = Math.max(1, +m[2] || 1);
+    else if (m[1] === 'usd') args.usd = +m[2];
+    else if (m[1] === 'eur') args.eur = +m[2];
+    else if (m[1] === 'synthetic') args.synthetic = true;
+    else if (m[1] === 'json') args.json = true;
+    else if (m[1] === 'top') args.top = +m[2];
+    else throw new Error(`Naməlum parametr: ${a}`);
+  }
+  return args;
+}
+
+const pc = (x, d = 1) => (x == null || !isFinite(x) ? '—' : (x * 100).toFixed(d) + '%');
+const pad = (s, n, right) => (right ? String(s).padEnd(n) : String(s).padStart(n));
+
+function printReport(name, rep) {
+  const hasTrue = rep.overall.mdapeTrue != null;
+  const head = [pad('', 22, true), pad('n', 6), pad('əhatə', 7), pad('MdAPE', 7), pad('MAPE', 7), hasTrue ? pad('MdAPE*', 7) : '', '  ' + VERDICTS.map((v) => pad(VERDICT_AZ[v], 8)).join('')];
+  console.log(`\n=== Variant: ${name} ===`);
+  console.log(head.join(' '));
+  const line = (label, s) =>
+    console.log(
+      [pad(label.slice(0, 22), 22, true), pad(s.n, 6), pad(pc(s.coverage), 7), pad(pc(s.mdape), 7), pad(pc(s.mape), 7), hasTrue ? pad(pc(s.mdapeTrue), 7) : '',
+        '  ' + VERDICTS.map((v) => pad(pc(s.dist[v], 0), 8)).join('')].join(' ')
+    );
+  line('Ümumi', rep.overall);
+  for (const m of rep.models) line(m.key, m);
+}
+
+function datasets(args) {
+  if (args.synthetic) {
+    const syn = require('../test/fixtures/synthetic.js');
+    const out = [];
+    for (let s = 1; s <= args.seeds; s++) out.push({ name: `sintetik #${s}`, listings: syn.generate({ seed: s }), rates: syn.RATES });
+    return out;
+  }
+  if (!args.files.length) throw new Error('İxrac faylını göstərin və ya --synthetic yazın.');
+  return args.files.map((f) => {
+    const d = loadExport(f);
+    const rates = Object.assign({ USD: 1.7, EUR: 1.9 }, d.rates || {}, args.usd ? { USD: args.usd } : {}, args.eur ? { EUR: args.eur } : {});
+    return { name: path.basename(f), listings: d.listings, rates, feedback: d.feedback };
+  });
+}
+
+function run(args) {
+  const sets = datasets(args);
+  const results = {};
+  for (const v of args.variants) {
+    if (!VARIANTS[v]) throw new Error(`Naməlum variant: ${v}. Mövcud: ${Object.keys(VARIANTS).join(', ')}`);
+    let rows = [];
+    // Hər dəst ayrıca qiymətləndirilir: fərqli dəstlərin qeydləri bir-birinə qarışmır.
+    for (const d of sets) rows = rows.concat(evaluate(d.listings, d.rates, VARIANTS[v]));
+    results[v] = report(rows, args.top);
+  }
+  return { sets: sets.map((d) => ({ name: d.name, n: d.listings.length })), results };
+}
+
+function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const out = run(args);
+  if (args.json) {
+    console.log(JSON.stringify(out, null, 2));
+    return;
+  }
+  console.log(`Məlumat: ${out.sets.map((s) => `${s.name} (${s.n})`).join(', ')}`);
+  for (const [v, rep] of Object.entries(out.results)) printReport(v, rep);
+  if (args.variants.length > 1) {
+    console.log('\n=== Müqayisə (ümumi) ===');
+    for (const [v, rep] of Object.entries(out.results)) {
+      const o = rep.overall;
+      console.log(`${pad(v, 14, true)} MdAPE ${pc(o.mdape, 2)}  MAPE ${pc(o.mape, 2)}  əhatə ${pc(o.coverage)}${o.mdapeTrue != null ? `  MdAPE* ${pc(o.mdapeTrue, 2)}` : ''}`);
+    }
+  }
+  if (out.sets.some((s) => s.name.startsWith('sintetik'))) console.log('\n* MdAPE*: həqiqi (səs-küysüz) bazar dəyərinə görə xəta, yalnız sintetik məlumatda.');
+}
+
+if (require.main === module) {
+  try {
+    main();
+  } catch (e) {
+    console.error(e.message || e);
+    process.exit(1);
+  }
+}
+
+module.exports = { VARIANTS, evaluate, summarize, report, loadExport, parseArgs, run, median };

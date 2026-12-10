@@ -63,6 +63,20 @@
     $('rateInfo').textContent = 'Yenilənir…';
     loadRates(true);
   });
+  $('export').addEventListener('click', async () => {
+    const ST = globalThis.BazarlaStore;
+    const got = await chrome.storage.local.get([ST.KEY, 'rates']);
+    const now = Date.now();
+    const data = ST.exportData(got[ST.KEY] || {}, got.rates, now);
+    const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = ST.exportFileName(now);
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
   $('clear').addEventListener('click', async () => {
     if (!confirm('Yığılmış bütün elanlar və qiymət tarixçəsi silinsin?')) return;
     await globalThis.BazarlaStore.clearAll();
