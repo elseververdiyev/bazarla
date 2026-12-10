@@ -1,0 +1,62 @@
+{
+  "manifest_version": 3,
+  "name": "Bazarla — Turbo.az-da bazar qiyməti",
+  "short_name": "Bazarla",
+  "version": "1.0.0",
+  "version_name": "1.0",
+  "description": "Turbo.az elanlarının yanında maşının bazar qiymətini göstərir: ucuzdur, bahadır, yoxsa normaldır. Qiymət tarixçəsi və şübhəli işarələr də var.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://www.cbar.az/*",
+    "https://open.er-api.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Bazarla",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://turbo.az/*",
+        "https://www.turbo.az/*"
+      ],
+      "js": [
+        "lib/parse.js",
+        "lib/stats.js",
+        "lib/store.js",
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icons/icon32.png"
+      ],
+      "matches": [
+        "https://turbo.az/*",
+        "https://www.turbo.az/*"
+      ]
+    }
+  ]
+}

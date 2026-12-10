@@ -1,0 +1,398 @@
+// Bazarla — Turbo.az səhifələrində nişanları və analiz panelini göstərir.
+
+(function () {
+  'use strict';
+
+  const P = globalThis.BazarlaParse;
+  const S = globalThis.BazarlaStats;
+  const ST = globalThis.BazarlaStore;
+
+  const FALLBACK_RATES = { USD: 1.7, EUR: 1.9 };
+  const SEARCH_CACHE_MS = 6 * 60 * 60 * 1000;
+  const FETCH_GAP_MS = 1200;
+
+  const state = { settings: null, rates: FALLBACK_RATES, all: {} };
+
+  // ---------- köməkçilər ----------
+
+  const MONTHS = ['yan', 'fev', 'mar', 'apr', 'may', 'iyn', 'iyl', 'avq', 'sen', 'okt', 'noy', 'dek'];
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function money(x) {
+    if (!isFinite(x)) return '—';
+    const step = x >= 10000 ? 100 : 10;
+    return (Math.round(x / step) * step).toLocaleString('ru-RU') + ' ₼';
+  }
+
+  function pct(x) {
+    return Math.round(Math.abs(x) * 100) + '%';
+  }
+
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'style') el.style.cssText = v;
+      else el.setAttribute(k, v);
+    }
+    for (const kid of kids.flat()) {
+      if (kid == null || kid === false) continue;
+      el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    }
+    return el;
+  }
+
+  function absUrl(u) {
+    try {
+      return new URL(u, location.origin).href;
+    } catch (e) {
+      return '';
+    }
+  }
+
+  async function getSettings() {
+    const got = await chrome.storage.local.get('settings');
+    return Object.assign({ enabled: true, extraPages: 2, threshold: 7 }, got.settings || {});
+  }
+
+  async function getRates() {
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'getRates' });
+      if (res && res.ok && res.data && res.data.rates) return Object.assign({}, FALLBACK_RATES, res.data.rates);
+    } catch (e) {
+      // service worker oyanmayıbsa, ehtiyat məzənnə ilə davam et
+    }
+    return FALLBACK_RATES;
+  }
+
+  function records() {
+    return Object.values(state.all);
+  }
+
+  function estimateFor(rec) {
+    const full = state.all[rec.id] || rec;
+    return S.estimate(full, records(), state.rates, { threshold: state.settings.threshold / 100 });
+  }
+
+  const VERDICT = {
+    cheap: (e) => ({ cls: 'cheap', short: `${pct(e.diff)} ucuz`, long: `Bazardan ${pct(e.diff)} ucuz` }),
+    expensive: (e) => ({ cls: 'expensive', short: `${pct(e.diff)} baha`, long: `Bazardan ${pct(e.diff)} baha` }),
+    normal: () => ({ cls: 'normal', short: 'Normal', long: 'Bazar qiymətinə uyğundur' }),
+    suspicious: (e) => ({ cls: 'suspicious', short: `${pct(e.diff)} ucuz ⚠`, long: `Şübhəli dərəcədə ucuz: −${pct(e.diff)}` }),
+  };
+
+  // ---------- status çipi ----------
+
+  let chip;
+  function status(textMsg, busy) {
+    if (!chip) {
+      chip = h('div', { class: 'bz-chip' });
+      document.body.append(chip);
+    }
+    chip.replaceChildren(
+      ...[
+        h('img', { class: 'bz-logo', src: chrome.runtime.getURL('icons/icon32.png'), alt: '' }),
+        h('span', null, textMsg),
+        busy ? h('span', { class: 'bz-spin' }) : null,
+      ].filter(Boolean)
+    );
+    chip.classList.toggle('bz-chip--busy', !!busy);
+  }
+
+  // ---------- əlavə səhifələri oxumaq ----------
+
+  async function fetchListPages(baseUrl, pages) {
+    const { fetchedSearches = {} } = await chrome.storage.local.get('fetchedSearches');
+    const found = [];
+    for (let p = 1; p <= pages; p++) {
+      const u = new URL(baseUrl, location.origin);
+      if (p > 1) u.searchParams.set('page', String(p));
+      else u.searchParams.delete('page');
+      const key = u.href;
+      if (u.href === location.href) continue;
+      if (fetchedSearches[key] && Date.now() - fetchedSearches[key] < SEARCH_CACHE_MS) continue;
+      try {
+        const r = await fetch(u.href, { credentials: 'include' });
+        if (!r.ok) break;
+        const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+        const cards = P.extractCards(doc);
+        if (!cards.length) break;
+        for (const c of cards) found.push(Object.assign({}, c.rec, { url: absUrl(c.rec.url) }));
+        fetchedSearches[key] = Date.now();
+      } catch (e) {
+        break;
+      }
+      await sleep(FETCH_GAP_MS);
+    }
+    // Köhnə keş qeydlərini təmizlə
+    for (const [k, t] of Object.entries(fetchedSearches)) if (Date.now() - t > SEARCH_CACHE_MS) delete fetchedSearches[k];
+    await chrome.storage.local.set({ fetchedSearches });
+    return found;
+  }
+
+  // ---------- siyahı səhifəsi ----------
+
+  let tip;
+  function showTip(anchor, content) {
+    if (!tip) {
+      tip = h('div', { class: 'bz-tip' });
+      document.body.append(tip);
+    }
+    tip.replaceChildren(content);
+    tip.style.display = 'block';
+    const r = anchor.getBoundingClientRect();
+    const w = tip.offsetWidth;
+    const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+    tip.style.left = left + window.scrollX + 'px';
+    tip.style.top = r.bottom + window.scrollY + 8 + 'px';
+  }
+  function hideTip() {
+    if (tip) tip.style.display = 'none';
+  }
+
+  function tipContent(rec, e) {
+    if (!e.ok) {
+      return h(
+        'div',
+        null,
+        h('div', { class: 'bz-tip__title' }, 'Az məlumat'),
+        h(
+          'div',
+          { class: 'bz-tip__muted' },
+          e.reason === 'few'
+            ? `Bu model üçün hələ ${e.n || 0} oxşar elan var. Daha çox səhifəyə baxdıqca hesab dəqiqləşəcək.`
+            : 'Elanın ili və ya qiyməti oxunmadı.'
+        )
+      );
+    }
+    const v = VERDICT[e.verdict](e);
+    return h(
+      'div',
+      null,
+      h('div', { class: 'bz-tip__title' }, v.long),
+      h('div', { class: 'bz-tip__row' }, h('span', null, 'Bazar qiyməti'), h('b', null, `${money(e.low)} – ${money(e.high)}`)),
+      h('div', { class: 'bz-tip__row' }, h('span', null, 'Orta'), h('b', null, money(e.fair))),
+      h('div', { class: 'bz-tip__row' }, h('span', null, 'Bu elan'), h('b', null, money(e.own))),
+      h('div', { class: 'bz-tip__muted' }, `${e.n} oxşar elan · il ±${e.yearSpan} · yürüşə görə düzəliş edilib`)
+    );
+  }
+
+  function badge(rec, e) {
+    let el;
+    if (!e.ok) {
+      el = h('span', { class: 'bz-badge bz-badge--few' }, 'Az məlumat');
+    } else {
+      const v = VERDICT[e.verdict](e);
+      el = h('span', { class: `bz-badge bz-badge--${v.cls}` }, v.short);
+    }
+    el.addEventListener('mouseenter', () => showTip(el, tipContent(rec, e)));
+    el.addEventListener('mouseleave', hideTip);
+    el.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    return el;
+  }
+
+  function renderBadges(cards) {
+    for (const c of cards) {
+      c.el.querySelectorAll('.bz-badge').forEach((b) => b.remove());
+      const e = estimateFor(c.rec);
+      const host = c.priceEl || c.el;
+      host.classList.add('bz-host');
+      host.append(badge(c.rec, e));
+    }
+  }
+
+  async function runSearch() {
+    let cards = P.extractCards(document);
+    if (!cards.length) return;
+    cards.forEach((c) => (c.rec.url = absUrl(c.rec.url)));
+    state.all = await ST.upsertMany(uniq(cards.map((c) => c.rec)));
+    renderBadges(cards);
+
+    const pages = state.settings.extraPages;
+    if (pages > 0) {
+      status(`Bazarla: oxşar elanlar oxunur…`, true);
+      const more = await fetchListPages(location.href, pages + 1);
+      if (more.length) {
+        state.all = await ST.upsertMany(uniq(more));
+        renderBadges(cards);
+      }
+    }
+    const keys = new Set(cards.map((c) => c.rec.key));
+    const n = records().filter((r) => keys.has(r.key)).length;
+    status(`Bazarla: ${n.toLocaleString('ru-RU')} elan əsasında`, false);
+
+    // Turbo.az yeni kartları sonradan əlavə edərsə (filtr, "daha çox"), onları da işarələ.
+    let timer;
+    new MutationObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const fresh = P.extractCards(document).filter((c) => !c.el.querySelector('.bz-badge'));
+        if (!fresh.length) return;
+        fresh.forEach((c) => (c.rec.url = absUrl(c.rec.url)));
+        state.all = await ST.upsertMany(uniq(fresh.map((c) => c.rec)));
+        renderBadges(fresh);
+      }, 400);
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+
+  function uniq(recs) {
+    const m = new Map();
+    for (const r of recs) m.set(r.id, r);
+    return [...m.values()];
+  }
+
+  // ---------- elan səhifəsi ----------
+
+  function gauge(e) {
+    const lo = Math.min(e.low, e.own) * 0.88;
+    const hi = Math.max(e.high, e.own) * 1.12;
+    const pos = (x) => (((x - lo) / (hi - lo)) * 100).toFixed(2) + '%';
+    const v = VERDICT[e.verdict](e);
+    return h(
+      'div',
+      { class: 'bz-gauge' },
+      h('div', { class: 'bz-gauge__track' },
+        h('div', { class: 'bz-gauge__band', style: `left:${pos(e.low)};right:calc(100% - ${pos(e.high)})` }),
+        h('div', { class: 'bz-gauge__fair', style: `left:${pos(e.fair)}` }),
+        h('div', { class: `bz-gauge__own bz-gauge__own--${v.cls}`, style: `left:${pos(e.own)}` })
+      ),
+      h('div', { class: 'bz-gauge__labels' },
+        h('span', { style: `left:${pos(e.low)}` }, money(e.low)),
+        h('span', { style: `left:${pos(e.high)}` }, money(e.high))
+      )
+    );
+  }
+
+  function historyBlock(rec) {
+    const hist = (rec.history || []).filter((x) => x.cur === rec.cur);
+    if (hist.length < 2) return null;
+    const fmt = (t) => {
+      const d = new Date(t);
+      return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+    };
+    const cur = rec.cur === 'AZN' ? ' ₼' : ' ' + rec.cur;
+    return h(
+      'div',
+      { class: 'bz-block' },
+      h('div', { class: 'bz-label' }, 'Qiymət tarixçəsi'),
+      h('ol', { class: 'bz-history' },
+        hist.map((x, i) =>
+          h('li', { class: i === hist.length - 1 ? 'is-now' : '' },
+            h('span', { class: 'bz-history__date' }, fmt(x.t)),
+            h('b', null, Math.round(x.price).toLocaleString('ru-RU') + cur)
+          )
+        )
+      )
+    );
+  }
+
+  function altsBlock(e) {
+    if (!e.ok || !e.alternatives.length) return null;
+    return h(
+      'div',
+      { class: 'bz-block' },
+      h('div', { class: 'bz-label' }, 'Daha sərfəli oxşar elanlar'),
+      h('ul', { class: 'bz-alts' },
+        e.alternatives.map((a) =>
+          h('li', null,
+            h('a', { href: a.rec.url || `/autos/${a.rec.id}`, target: '_blank', rel: 'noopener' },
+              h('span', { class: 'bz-alts__name' }, `${a.rec.title}, ${a.rec.year}`),
+              h('span', { class: 'bz-alts__meta' }, a.rec.km != null ? `${a.rec.km.toLocaleString('ru-RU')} km` : '')
+            ),
+            h('span', { class: 'bz-alts__price' }, money(a.priceAZN)),
+            h('span', { class: 'bz-alts__diff' }, a.diff < 0 ? `−${pct(a.diff)}` : 'bazar')
+          )
+        )
+      )
+    );
+  }
+
+  function panel(rec, e, loading) {
+    const full = state.all[rec.id] || rec;
+    const fl = S.flags(full, records(), e);
+    const head = h('header', { class: 'bz-panel__head' },
+      h('img', { class: 'bz-logo', src: chrome.runtime.getURL('icons/icon32.png'), alt: '' }),
+      h('span', { class: 'bz-panel__brand' }, 'Bazarla'),
+      h('span', { class: 'bz-panel__meta' }, loading ? h('span', { class: 'bz-spin' }) : null,
+        e.ok ? `${e.n} oxşar elan əsasında` : loading ? 'oxşar elanlar oxunur…' : '')
+    );
+
+    let body;
+    if (e.ok) {
+      const v = VERDICT[e.verdict](e);
+      body = [
+        h('div', { class: `bz-verdict bz-verdict--${v.cls}` }, v.long),
+        h('div', { class: 'bz-range' },
+          h('div', null, h('div', { class: 'bz-label' }, 'Bazar qiyməti'), h('div', { class: 'bz-range__val' }, `${money(e.low)} – ${money(e.high)}`)),
+          h('div', { class: 'bz-range__side' }, h('div', { class: 'bz-label' }, 'Orta'), h('div', { class: 'bz-range__fair' }, money(e.fair)))
+        ),
+        gauge(e),
+      ];
+    } else {
+      body = [
+        h('div', { class: 'bz-verdict bz-verdict--few' }, loading ? 'Hesablanır…' : 'Hökm üçün məlumat azdır'),
+        !loading ? h('p', { class: 'bz-muted' }, `Bu model üçün ${e.n || 0} oxşar elan tapıldı, ən azı ${S.DEFAULTS.minForVerdict} lazımdır. Bu modelin axtarış səhifəsinə baxsanız, Bazarla daha çox elan yığacaq.`) : null,
+      ];
+    }
+
+    return h('section', { class: 'bz-panel', id: 'bazarla-panel' },
+      head,
+      body,
+      fl.length
+        ? h('ul', { class: 'bz-flags' }, fl.map((f) => h('li', { class: `bz-flag bz-flag--${f.level}` }, f.text)))
+        : null,
+      historyBlock(full),
+      altsBlock(e),
+      h('footer', { class: 'bz-panel__foot' },
+        e.ok ? `Təxmini hesablamadır: il ±${e.yearSpan}, mühərrik ±0.25 L, yürüşə görə düzəliş.` : 'Təxmini hesablamadır.')
+    );
+  }
+
+  function mountPanel(node, anchor) {
+    const old = document.getElementById('bazarla-panel');
+    if (old) {
+      old.replaceWith(node);
+      return;
+    }
+    const host =
+      (anchor && (anchor.closest('.product-price') || anchor.closest('.product-sidebar__box') || anchor.parentElement)) || null;
+    if (host && host.parentElement) host.after(node);
+    else {
+      node.classList.add('bz-panel--floating');
+      document.body.append(node);
+    }
+  }
+
+  async function runDetail() {
+    const d = P.extractDetail(document, location.href);
+    if (!d) return;
+    d.rec.url = location.href.split('#')[0];
+    state.all = await ST.upsertMany([d.rec]);
+
+    const pages = d.searchUrl ? state.settings.extraPages + 1 : 0;
+    mountPanel(panel(d.rec, estimateFor(d.rec), pages > 0), d.priceEl);
+    if (pages > 0) {
+      const more = await fetchListPages(absUrl(d.searchUrl), pages);
+      if (more.length) state.all = await ST.upsertMany(uniq(more));
+      mountPanel(panel(d.rec, estimateFor(d.rec), false), d.priceEl);
+    }
+  }
+
+  // ---------- başlanğıc ----------
+
+  async function main() {
+    state.settings = await getSettings();
+    if (!state.settings.enabled) return;
+    state.rates = await getRates();
+    state.all = await ST.loadAll();
+    if (P.isDetailPage(location)) await runDetail();
+    else await runSearch();
+  }
+
+  main().catch((e) => console.warn('[Bazarla]', e));
+})();

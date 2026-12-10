@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="utf-8">
+  <title>Bazarla</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="icons/icon48.png" width="36" height="36" alt="">
+      <div>
+        <h1>Bazarla</h1>
+        <p>Turbo.az-da bazar qiyməti</p>
+      </div>
+    </div>
+    <label class="switch" title="Bazarla-nı yandır / söndür">
+      <input type="checkbox" id="enabled">
+      <span></span>
+    </label>
+  </header>
+
+  <section class="card stats">
+    <div>
+      <div class="value" id="nListings">0</div>
+      <div class="label">elan yadda</div>
+    </div>
+    <div>
+      <div class="value" id="nModels">0</div>
+      <div class="label">model</div>
+    </div>
+    <div>
+      <div class="value" id="nDrops">0</div>
+      <div class="label">qiyməti enən</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="label">Dəqiqlik</div>
+    <label class="field">
+      <span>Hər axtarışda əlavə oxunan səhifə sayı</span>
+      <select id="extraPages">
+        <option value="0">0 — yalnız açdığım səhifə</option>
+        <option value="1">1 səhifə</option>
+        <option value="2">2 səhifə (tövsiyə)</option>
+        <option value="3">3 səhifə</option>
+        <option value="5">5 səhifə</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>"Normal" sayılan fərq: ±<b id="thresholdVal">7</b>%</span>
+      <input type="range" id="threshold" min="3" max="15" step="1">
+    </label>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <div>
+        <div class="label">Məzənnə</div>
+        <div class="muted" id="rateInfo">—</div>
+      </div>
+      <button id="refreshRates" class="ghost">Yenilə</button>
+    </div>
+  </section>
+
+  <section class="card legend">
+    <div class="label">Nişanlar</div>
+    <div class="legend-row"><span class="pill cheap">8% ucuz</span><span>bazardan ucuz</span></div>
+    <div class="legend-row"><span class="pill normal">Normal</span><span>bazar qiymətindədir</span></div>
+    <div class="legend-row"><span class="pill expensive">12% baha</span><span>bazardan baha</span></div>
+    <div class="legend-row"><span class="pill suspicious">35% ucuz ⚠</span><span>şübhəli dərəcədə ucuz</span></div>
+  </section>
+
+  <footer>
+    <button id="clear" class="danger">Yığılmış məlumatı sil</button>
+    <a href="https://github.com/elseververdiyev/Bazarla" target="_blank" rel="noopener">GitHub</a>
+  </footer>
+
+  <script src="lib/store.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,178 @@
+/* Bazarla — Turbo.az üzərində göstərilən elementlər. Bütün siniflər "bz-" ilə başlayır. */
+
+.bz-host { position: relative; }
+
+.bz-badge {
+  position: relative;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 0 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font: 600 12px/18px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  letter-spacing: 0;
+  white-space: nowrap;
+  cursor: help;
+  vertical-align: middle;
+  border: 1px solid transparent;
+}
+.bz-badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.bz-badge--cheap { color: #12703c; background: #e7f6ed; border-color: #bfe6cf; }
+.bz-badge--expensive { color: #b42318; background: #fdeceb; border-color: #f6c6c2; }
+.bz-badge--normal { color: #3e4a5c; background: #f0f2f5; border-color: #dde1e7; }
+.bz-badge--suspicious { color: #a14a06; background: #fff3e2; border-color: #fbd3a3; }
+.bz-badge--few { color: #8a94a3; background: #f7f8fa; border-color: #e6e9ee; font-weight: 500; }
+.bz-badge--few::before { display: none; }
+
+/* Siyahıda qiymət sətrinin içində: qiymətin sağında */
+.products-i__price .bz-badge { margin: 0 0 0 8px; }
+
+.bz-tip {
+  position: absolute;
+  z-index: 2147483000;
+  display: none;
+  width: 260px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #121826;
+  color: #f2f4f8;
+  box-shadow: 0 12px 32px rgba(16, 24, 40, 0.28);
+  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  pointer-events: none;
+}
+.bz-tip__title { font-weight: 700; font-size: 14px; margin-bottom: 6px; }
+.bz-tip__row { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+.bz-tip__row span { color: #a9b2c3; }
+.bz-tip__muted { margin-top: 6px; color: #a9b2c3; font-size: 12px; }
+
+/* Status çipi */
+.bz-chip {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 6px;
+  border-radius: 999px;
+  background: #fff;
+  color: #1d2433;
+  border: 1px solid #e3e7ee;
+  box-shadow: 0 6px 20px rgba(16, 24, 40, 0.12);
+  font: 600 12.5px/20px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+.bz-logo { width: 22px; height: 22px; border-radius: 6px; display: block; flex: none; }
+
+.bz-spin {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #c9d4f5;
+  border-top-color: #1f4fd6;
+  border-radius: 50%;
+  animation: bz-spin 0.8s linear infinite;
+  vertical-align: -2px;
+  margin-right: 6px;
+}
+@keyframes bz-spin { to { transform: rotate(360deg); } }
+
+/* Elan səhifəsindəki panel */
+.bz-panel {
+  box-sizing: border-box;
+  margin: 14px 0;
+  padding: 14px 16px 12px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid #e3e7ee;
+  box-shadow: 0 4px 16px rgba(16, 24, 40, 0.06);
+  color: #1d2433;
+  font: 13.5px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  text-align: left;
+}
+.bz-panel *, .bz-panel *::before, .bz-panel *::after { box-sizing: border-box; }
+.bz-panel--floating { position: fixed; right: 16px; top: 80px; width: 360px; z-index: 2147482000; }
+
+.bz-panel__head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.bz-panel__brand { font-weight: 750; font-size: 14px; }
+.bz-panel__meta { margin-left: auto; color: #6b7484; font-size: 12px; }
+
+.bz-verdict {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 15px;
+  margin-bottom: 10px;
+}
+.bz-verdict--cheap { color: #12703c; background: #e7f6ed; }
+.bz-verdict--expensive { color: #b42318; background: #fdeceb; }
+.bz-verdict--normal { color: #3e4a5c; background: #f0f2f5; }
+.bz-verdict--suspicious { color: #a14a06; background: #fff3e2; }
+.bz-verdict--few { color: #6b7484; background: #f4f6f9; font-weight: 600; font-size: 14px; }
+
+.bz-label { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; color: #6b7484; }
+.bz-muted { color: #6b7484; font-size: 12.5px; margin: 0 0 6px; }
+
+.bz-range { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.bz-range__val { font-size: 20px; font-weight: 750; letter-spacing: -0.01em; }
+.bz-range__side { text-align: right; }
+.bz-range__fair { font-size: 15px; font-weight: 650; }
+
+.bz-gauge { margin: 14px 0 6px; }
+.bz-gauge__track { position: relative; height: 8px; border-radius: 999px; background: #eef1f5; }
+.bz-gauge__band { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: #c9d6fb; }
+.bz-gauge__fair { position: absolute; top: -3px; width: 2px; height: 14px; margin-left: -1px; background: #1f4fd6; border-radius: 2px; }
+.bz-gauge__own {
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  box-shadow: 0 1px 4px rgba(16, 24, 40, 0.35);
+  background: #3e4a5c;
+}
+.bz-gauge__own--cheap { background: #16a34a; }
+.bz-gauge__own--expensive { background: #d92d20; }
+.bz-gauge__own--suspicious { background: #e07a10; }
+.bz-gauge__labels { position: relative; height: 18px; margin-top: 4px; font-size: 11.5px; color: #6b7484; }
+.bz-gauge__labels span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+
+.bz-flags { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.bz-flag { padding: 7px 10px 7px 30px; border-radius: 10px; position: relative; font-size: 12.5px; }
+.bz-flag::before { position: absolute; left: 10px; top: 7px; font-size: 13px; }
+.bz-flag--warn { background: #fff6eb; color: #7a3a06; }
+.bz-flag--warn::before { content: "⚠"; }
+.bz-flag--info { background: #f2f5fd; color: #243a73; }
+.bz-flag--info::before { content: "ℹ"; }
+
+.bz-block { margin-top: 12px; padding-top: 10px; border-top: 1px solid #eef1f5; }
+.bz-history { list-style: none; margin: 6px 0 0; padding: 0; display: flex; gap: 5px; align-items: stretch; }
+.bz-history li { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; padding: 4px 7px; border-radius: 8px; background: #f6f7f9; color: #8a94a3; font-size: 12.5px; white-space: nowrap; }
+.bz-history li b { color: #6b7484; text-decoration: line-through; font-weight: 600; }
+.bz-history li.is-now { background: #eaf0ff; }
+.bz-history li.is-now b { color: #1d2433; text-decoration: none; }
+.bz-history li + li::before { content: ""; }
+.bz-history__date { font-size: 11px; }
+
+.bz-alts { list-style: none; margin: 6px 0 0; padding: 0; }
+.bz-alts li { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px dashed #eef1f5; }
+.bz-alts li:last-child { border-bottom: 0; }
+.bz-alts a { color: #1f4fd6; text-decoration: none; display: flex; flex-direction: column; }
+.bz-alts a:hover .bz-alts__name { text-decoration: underline; }
+.bz-alts__name { font-weight: 600; }
+.bz-alts__meta { color: #6b7484; font-size: 12px; }
+.bz-alts__price { font-weight: 650; }
+.bz-alts__diff { font-size: 12px; font-weight: 650; color: #12703c; background: #e7f6ed; padding: 1px 6px; border-radius: 6px; }
+
+.bz-panel__foot { margin-top: 10px; color: #8a94a3; font-size: 11.5px; }

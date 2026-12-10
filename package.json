@@ -1,0 +1,12 @@
+{
+  "name": "bazarla",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Turbo.az elanlarının yanında bazar qiymətini göstərən brauzer genişlənməsi",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "screenshots": "node scripts/screenshots.js",
+    "icons": "node scripts/icons.js"
+  },
+  "license": "CC-BY-NC-ND-4.0"
+}
