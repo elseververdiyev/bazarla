@@ -103,18 +103,31 @@
 
   // ---------- əlavə səhifələri oxumaq ----------
 
+  // URL-i müqayisə üçün eyni formaya salır: searchParams dəyişəndə brauzer "q[make][]"
+  // kimi parametrləri "q%5Bmake%5D%5B%5D" kimi yenidən yazır, ona görə hər iki tərəf
+  // eyni yolla normallaşdırılmalıdır. "page=1" ilə page-siz ünvan eyni səhifədir.
+  function normUrl(x) {
+    const u = new URL(x, location.origin);
+    if (u.searchParams.get('page') === '1') u.searchParams.delete('page');
+    u.searchParams.sort();
+    u.hash = '';
+    return u.href;
+  }
+
+  // baseUrl-in səhifəsindən başlayaraq ardıcıl `pages` səhifəni oxuyur (açıq olan səhifə istisna).
   async function fetchListPages(baseUrl, pages) {
     const { fetchedSearches = {} } = await chrome.storage.local.get('fetchedSearches');
     const found = [];
-    for (let p = 1; p <= pages; p++) {
+    const here = normUrl(location.href);
+    const start = parseInt(new URL(baseUrl, location.origin).searchParams.get('page'), 10) || 1;
+    for (let p = start; p < start + pages; p++) {
       const u = new URL(baseUrl, location.origin);
-      if (p > 1) u.searchParams.set('page', String(p));
-      else u.searchParams.delete('page');
-      const key = u.href;
-      if (u.href === location.href) continue;
+      u.searchParams.set('page', String(p));
+      const key = normUrl(u.href);
+      if (key === here) continue;
       if (fetchedSearches[key] && Date.now() - fetchedSearches[key] < SEARCH_CACHE_MS) continue;
       try {
-        const r = await fetch(u.href, { credentials: 'include' });
+        const r = await fetch(key, { credentials: 'include' });
         if (!r.ok) break;
         const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
         const cards = P.extractCards(doc);
