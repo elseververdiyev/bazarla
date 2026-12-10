@@ -77,3 +77,16 @@ test('exportData xüsusiyyətləri də ixrac edir', () => {
 test('patchMany chrome olmadan da yüklənir (funksiya mövcuddur)', () => {
   assert.equal(typeof ST.patchMany, 'function');
 });
+
+test('exportData rəyləri ağ siyahı ilə ixrac edir', () => {
+  const fb = [
+    { id: '7', t: 5, key: 'k', year: 2016, price: 20000, cur: 'AZN', verdict: 'cheap', diff: -0.1, fair: 22000, says: 'normal', note: 'x'.repeat(900), extra: 'yox' },
+    { id: '8', says: 'bilinmir' },
+  ];
+  const d = ST.exportData({}, null, 0, fb);
+  assert.equal(d.feedback.length, 1);
+  assert.equal(d.feedback[0].says, 'normal');
+  assert.equal(d.feedback[0].note.length, 500);
+  assert.equal(d.feedback[0].extra, undefined);
+  assert.deepEqual(ST.exportData({}, null, 0).feedback, []);
+});

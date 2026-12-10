@@ -20,6 +20,13 @@
     </label>
   </header>
 
+  <nav class="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="main" class="is-on">Ümumi</button>
+    <button type="button" role="tab" data-tab="watch">İzləmə <b id="nWatch"></b></button>
+    <button type="button" role="tab" data-tab="calc">Qiymət hesabla</button>
+  </nav>
+
+  <div class="pane" data-pane="main">
   <section class="card stats">
     <div>
       <div class="value" id="nListings">0</div>
@@ -80,6 +87,43 @@
     <div class="legend-row"><span class="pill expensive">12% baha</span><span>bazardan baha</span></div>
     <div class="legend-row"><span class="pill suspicious">35% ucuz ⚠</span><span>şübhəli dərəcədə ucuz</span></div>
   </section>
+  </div>
+
+  <div class="pane" data-pane="watch" hidden>
+    <section class="card">
+      <div class="row">
+        <div>
+          <div class="label">İzlənən elanlar</div>
+          <div class="muted" id="watchInfo">Elan panelində və ya kartda ☆ düyməsini bas.</div>
+        </div>
+        <button id="checkNow" class="ghost">Yoxla</button>
+      </div>
+      <ul class="watch" id="watchList"></ul>
+    </section>
+  </div>
+
+  <div class="pane" data-pane="calc" hidden>
+    <form class="card calc" id="calcForm" autocomplete="off">
+      <label class="field">
+        <span>Marka və model</span>
+        <input id="cKey" list="cKeys" placeholder="məs. toyota prius" required>
+        <datalist id="cKeys"></datalist>
+      </label>
+      <div class="grid3">
+        <label class="field"><span>İl</span><input id="cYear" type="number" min="1960" max="2035" placeholder="2016" required></label>
+        <label class="field"><span>Mühərrik, L</span><input id="cEngine" type="number" min="0.5" max="8" step="0.1" placeholder="1.8"></label>
+        <label class="field"><span>Yürüş, km</span><input id="cKm" type="number" min="0" step="1000" placeholder="150000"></label>
+      </div>
+      <div class="grid2">
+        <label class="field"><span>Qiymət (istəyə görə)</span><input id="cPrice" type="number" min="0" step="100"></label>
+        <label class="field"><span>Valyuta</span>
+          <select id="cCur"><option>AZN</option><option>USD</option><option>EUR</option></select>
+        </label>
+      </div>
+      <button type="submit" class="ghost wide">Hesabla</button>
+      <div id="calcOut" class="calc-out" aria-live="polite"></div>
+    </form>
+  </div>
 
   <footer>
     <button id="clear" class="danger">Yığılmış məlumatı sil</button>
@@ -95,7 +139,9 @@
     </nav>
   </footer>
 
+  <script src="lib/stats.js"></script>
   <script src="lib/store.js"></script>
+  <script src="lib/watch.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

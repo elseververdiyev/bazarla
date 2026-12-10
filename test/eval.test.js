@@ -66,3 +66,42 @@ test('parseArgs variantları və məzənnəni oxuyur', () => {
   assert.equal(a.usd, 1.7);
   assert.equal(a.eur, 1.9);
 });
+
+test('eval: rəy hesabatı hökmü istifadəçinin rəyi ilə müqayisə edir', () => {
+  const rows = [
+    { id: '1', ok: true, verdict: 'cheap' },
+    { id: '2', ok: true, verdict: 'normal' },
+    { id: '3', ok: false },
+  ];
+  const fb = [
+    { id: '1', verdict: 'suspicious', says: 'normal' },
+    { id: '1', verdict: 'suspicious', says: 'cheap' }, // sonuncu rəy götürülür
+    { id: '2', verdict: 'expensive', says: 'cheap' },
+    { id: '3', verdict: 'normal', says: 'normal' },
+    { id: '4', verdict: 'cheap', says: 'nə bilim' },
+  ];
+  const r = E.feedbackReport(fb, rows);
+  assert.equal(r.n, 3);
+  assert.equal(r.stored.n, 3);
+  assert.equal(r.stored.agree, 2 / 3);
+  assert.equal(r.stored.opposite, 1 / 3);
+  assert.equal(r.model.n, 2);
+  assert.equal(r.model.agree, 0.5);
+  assert.equal(r.confusion.expensive.cheap, 1);
+  assert.equal(E.feedbackReport([], rows), null);
+});
+
+test('eval: ixrac faylındakı rəylər hesabata düşür', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const ST = require('../lib/store.js');
+  const recs = syn.generate({ seed: 6, n: 120 });
+  const map = Object.fromEntries(recs.map((r) => [r.id, r]));
+  const fb = recs.slice(0, 5).map((r) => ({ id: r.id, verdict: 'normal', says: 'normal' }));
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bz-')), 'x.json');
+  fs.writeFileSync(file, JSON.stringify(ST.exportData(map, null, 0, fb)));
+  const out = E.run(E.parseArgs([file]));
+  assert.equal(out.results.current.feedback.n, 5);
+  assert.equal(out.results.current.feedback.stored.agree, 1);
+});

@@ -112,6 +112,57 @@ function report(rows, topN) {
   return { overall: summarize(rows), models };
 }
 
+// İstifadəçi rəyləri ("Bu hökm səhvdir?"): rəy verilmiş elanlarda model nə dərəcədə səhv edib.
+// stored — rəy anında paneldə göstərilən hökm, model — hazırkı variantın leave-one-out hökmü.
+// "şübhəli" hökmü "ucuz" sayılır (istifadəçi yalnız ucuz/normal/baha seçir).
+const LABELS = ['cheap', 'normal', 'expensive'];
+const asLabel = (v) => (v === 'suspicious' ? 'cheap' : LABELS.includes(v) ? v : null);
+
+function feedbackReport(feedback, rows) {
+  // Bir elana bir neçə rəy verilibsə, sonuncusu götürülür.
+  const last = new Map();
+  for (const f of feedback || []) if (f && f.id && LABELS.includes(f.says)) last.set(String(f.id), f);
+  const items = [...last.values()];
+  if (!items.length) return null;
+  const byId = new Map((rows || []).map((r) => [String(r.id), r]));
+  const confusion = {};
+  for (const v of LABELS) confusion[v] = { cheap: 0, normal: 0, expensive: 0 };
+  let storedAgree = 0;
+  let storedN = 0;
+  let modelAgree = 0;
+  let modelN = 0;
+  let farOff = 0; // ucuz ↔ baha: tam əks hökm
+  for (const f of items) {
+    const st = asLabel(f.verdict);
+    if (st) {
+      storedN++;
+      confusion[st][f.says]++;
+      if (st === f.says) storedAgree++;
+      else if (st !== 'normal' && f.says !== 'normal') farOff++;
+    }
+    const r = byId.get(String(f.id));
+    const mv = r && r.ok ? asLabel(r.verdict) : null;
+    if (mv) {
+      modelN++;
+      if (mv === f.says) modelAgree++;
+    }
+  }
+  return {
+    n: items.length,
+    stored: { n: storedN, agree: storedN ? storedAgree / storedN : null, opposite: storedN ? farOff / storedN : null },
+    model: { n: modelN, agree: modelN ? modelAgree / modelN : null },
+    confusion,
+  };
+}
+
+function printFeedback(name, fb) {
+  console.log(`\n=== İstifadəçi rəyləri: ${name} (${fb.n} elan) ===`);
+  console.log(`Paneldə göstərilən hökm rəylə üst-üstə düşür: ${pc(fb.stored.agree)} (${fb.stored.n}), tam əks (ucuz ↔ baha): ${pc(fb.stored.opposite)}`);
+  console.log(`Hazırkı model rəylə üst-üstə düşür: ${pc(fb.model.agree)} (hökm verilən ${fb.model.n} elan)`);
+  console.log(`${pad('hökm \\ rəy', 14, true)}${LABELS.map((v) => pad(VERDICT_AZ[v], 8)).join('')}`);
+  for (const v of LABELS) console.log(`${pad(VERDICT_AZ[v], 14, true)}${LABELS.map((s) => pad(fb.confusion[v][s], 8)).join('')}`);
+}
+
 // İxrac faylını oxuyur. Həm { listings: [...] }, həm də köhnə { id: qeyd } formatını qəbul edir.
 function loadExport(file) {
   const data = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -201,6 +252,16 @@ function run(args) {
     });
     rowsBy[v] = rows;
     results[v] = report(rows, args.top);
+    // Rəylər yalnız real ixrac faylında olur.
+    const fbRows = [];
+    const fb = [];
+    sets.forEach((d, i) => {
+      if (!d.feedback || !d.feedback.length) return;
+      for (const f of d.feedback) fb.push(Object.assign({}, f, { id: i + ':' + f.id }));
+      for (const r of rows) if (r.uid.startsWith(i + ':')) fbRows.push(Object.assign({}, r, { id: r.uid }));
+    });
+    const fr = feedbackReport(fb, fbRows);
+    if (fr) results[v].feedback = fr;
   }
   // Ortaq hissə: bütün variantların hökm verə bildiyi elanlar. Əhatə fərqli olanda
   // MdAPE yalnız bu hissədə ədalətli müqayisə olunur.
@@ -222,7 +283,10 @@ function main() {
     return;
   }
   console.log(`Məlumat: ${out.sets.map((s) => `${s.name} (${s.n})`).join(', ')}`);
-  for (const [v, rep] of Object.entries(out.results)) printReport(v, rep);
+  for (const [v, rep] of Object.entries(out.results)) {
+    printReport(v, rep);
+    if (rep.feedback) printFeedback(v, rep.feedback);
+  }
   if (args.variants.length > 1) {
     console.log('\n=== Müqayisə (ümumi) ===');
     for (const [v, rep] of Object.entries(out.results)) {
@@ -251,4 +315,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { VARIANTS, resolveVariant, evaluate, summarize, report, loadExport, parseArgs, run, median };
+module.exports = { VARIANTS, resolveVariant, evaluate, summarize, report, feedbackReport, loadExport, parseArgs, run, median };

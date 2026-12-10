@@ -369,3 +369,109 @@ test('persentil zolağı: ±7%-dən çox fərq, amma bazarın ortasındadırsa, 
   assert.equal(far.verdict, 'expensive');
   assert.ok(far.percentile > 0.9);
 });
+
+// ---- Mərhələ 6: təklif, dəyər itirmə, trend, sıralama ----
+
+const DAYMS = 864e5;
+
+test('offer: başlanğıc low, uzun müddət və endirim aşağı sürüşdürür, 0.93-dən aşağı yox', () => {
+  const now = Date.UTC(2026, 11, 1);
+  const est = { ok: true, verdict: 'normal', low: 21800, fair: 23000, own: 23500 };
+  const fresh = S.offer(est, { firstSeen: now - 3 * DAYMS, price: 23500, cur: 'AZN' }, now);
+  assert.equal(fresh.price, 21800);
+  assert.equal(fresh.text, 'Bazarın aşağı həddi 21 800 AZN.');
+  const t = {
+    firstSeen: now - 34 * DAYMS,
+    price: 23500,
+    cur: 'AZN',
+    history: [{ t: 1, price: 24500, cur: 'AZN' }, { t: 2, price: 23500, cur: 'AZN' }],
+  };
+  const o = S.offer(est, t, now);
+  assert.equal(o.days, 34);
+  assert.equal(o.drops, 1);
+  assert.equal(o.price, Math.round((21800 * (1 - 0.03 - 0.015)) / 100) * 100);
+  assert.equal(o.text, 'Bazarın aşağı həddi 21 800 AZN, elan 34 gündür satılmır, qiyməti 1 dəfə endirilib.');
+  const old = Object.assign({}, t, {
+    firstSeen: now - 200 * DAYMS,
+    history: [{ t: 1, price: 26000, cur: 'AZN' }, { t: 2, price: 25000, cur: 'AZN' }, { t: 3, price: 24000, cur: 'AZN' }, { t: 4, price: 23500, cur: 'AZN' }],
+  });
+  assert.equal(S.offer(est, old, now).price, Math.round((21800 * 0.93) / 100) * 100, 'alt hədd low × 0.93');
+  assert.equal(S.offer(Object.assign({}, est, { verdict: 'cheap' }), t, now), null);
+  assert.equal(S.offer(Object.assign({}, est, { verdict: 'suspicious' }), t, now), null);
+  assert.equal(S.offer({ ok: false }, t, now), null);
+  // Elanın qiyməti aşağı həddən ucuzdursa: təklif elanın qiymətindən yuxarı olmur.
+  const below = S.offer({ ok: true, verdict: 'normal', low: 33800, fair: 35000, own: 33750 }, { firstSeen: now, price: 33750, cur: 'AZN' }, now);
+  assert.equal(below.price, 33700);
+  assert.equal(below.text, 'Bazarın aşağı həddi 33 800 AZN.');
+  const under = S.offer({ ok: true, verdict: 'normal', low: 33800, fair: 35000, own: 33400 }, { firstSeen: now, price: 33400, cur: 'AZN' }, now);
+  assert.equal(under.price, 33400);
+  assert.equal(under.text, 'Elanın qiyməti (33 400 AZN) artıq bazarın aşağı həddindən (33 800 AZN) aşağıdır.');
+});
+
+test('depreciation: il əmsalı və 15 000 km', () => {
+  const est = { ok: true, fair: 24500, coefs: { fitted: true, yearCoef: 0.0725, kmCoef: -0.012, kmMode: 'linear' } };
+  const d = S.depreciation(est, { year: 2016, km: 145000 });
+  assert.ok(Math.abs(d.yearly - (1 - Math.exp(-0.0725))) < 1e-12);
+  assert.ok(Math.abs(d.inYear - 24500 * Math.exp(-0.0725 - 0.012 * 1.5)) < 1e-6);
+  assert.equal(S.depreciation(Object.assign({}, est, { coefs: Object.assign({}, est.coefs, { fitted: false }) }), { year: 2016 }), null);
+});
+
+test('trend: həftəlik median və dəyişiklik', () => {
+  const now = Date.UTC(2026, 11, 1);
+  const recs = [];
+  // 6 həftə, hər həftə 4 elan; qiymət hər həftə 1% düşür
+  for (let w = 0; w < 6; w++) {
+    for (let i = 0; i < 4; i++) {
+      const price = Math.round(20000 * Math.pow(0.99, w) * (1 + (i - 1.5) * 0.01));
+      const t = now - (5 - w) * 7 * DAYMS - DAYMS;
+      recs.push({ id: `r${w}-${i}`, key: 'k', year: 2016, km: 100000 + i * 20000 + [3000, 0, 7500, 1500, 6000, 4500][w], engine: 1.8, price, cur: 'AZN', firstSeen: t, lastSeen: t, history: [{ t, price, cur: 'AZN' }] });
+    }
+  }
+  const target = { id: 't', key: 'k', year: 2016, km: 100000, engine: 1.8, price: 20000, cur: 'AZN' };
+  const tr = S.trend(target, recs, rates, now);
+  assert.ok(tr, 'trend var');
+  assert.equal(tr.points.length, 6);
+  assert.equal(tr.weeks, 5);
+  assert.ok(tr.change < -0.02 && tr.change > -0.08, `dəyişiklik ${tr.change}`);
+  // 3 həftə: kifayət deyil
+  const few = recs.filter((r) => r.lastSeen > now - 3 * 7 * DAYMS);
+  assert.equal(S.trend(target, few, rates, now), null);
+  // Həftədə 2 elan: kifayət deyil
+  assert.equal(S.trend(target, recs.filter((r) => /-[01]$/.test(r.id)), rates, now), null);
+});
+
+test('sortKey: sərfəli əvvəl, şübhəli sonra, hökmsüz ən sonda', () => {
+  const keys = [
+    { ok: true, verdict: 'expensive', diff: 0.12 },
+    { ok: false },
+    { ok: true, verdict: 'suspicious', diff: -0.4 },
+    { ok: true, verdict: 'cheap', diff: -0.1 },
+    { ok: true, verdict: 'normal', diff: 0.01 },
+  ].map(S.sortKey);
+  const order = keys.map((k, i) => [k, i]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  assert.deepEqual(order, [3, 4, 0, 2, 1]);
+});
+
+test('calculate: kalkulyator qiymətsiz aralıq, qiymətlə hökm verir', () => {
+  const recs = market(80);
+  const now = Date.now();
+  const input = { key: 'toyota prius', year: 2016, engine: 1.8, km: 150000 };
+  const free = S.calculate(input, recs, rates, { now });
+  assert.ok(free.ok);
+  assert.equal(free.verdict, undefined);
+  assert.equal(free.target.id, 'calc');
+  const expect = 30000 * Math.pow(0.988, 15);
+  assert.ok(Math.abs(free.fair / expect - 1) < 0.05, `fair ${free.fair} ~ ${expect}`);
+  assert.ok(free.low < free.fair && free.fair < free.high);
+
+  const cheap = S.calculate(Object.assign({}, input, { price: Math.round(free.fair * 0.8) }), recs, rates, { now });
+  assert.ok(cheap.ok && cheap.priced);
+  assert.equal(cheap.verdict, 'cheap');
+  assert.ok(Math.abs(cheap.fair / free.fair - 1) < 0.02);
+  // Dollarla daxil edilən qiymət manata çevrilir.
+  const usd = S.calculate(Object.assign({}, input, { price: Math.round(free.fair / 1.7), cur: 'USD' }), recs, rates, { now });
+  assert.equal(usd.verdict, 'normal');
+
+  assert.equal(S.calculate({ key: '', year: 2016 }, recs, rates).ok, false);
+  assert.equal(S.calculate({ key: 'honda fit', year: 2016 }, recs, rates).reason, 'few');
+});
