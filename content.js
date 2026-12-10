@@ -229,11 +229,22 @@
       'div',
       null,
       h('div', { class: 'bz-tip__title' }, v.long),
+      percentileText(e) ? h('div', { class: 'bz-tip__muted bz-tip__pct' }, percentileText(e)) : null,
       h('div', { class: 'bz-tip__row' }, h('span', null, 'Bazar qiyməti'), h('b', null, `${money(e.low)} – ${money(e.high)}`)),
       h('div', { class: 'bz-tip__row' }, h('span', null, 'Orta'), h('b', null, money(e.fair))),
       h('div', { class: 'bz-tip__row' }, h('span', null, 'Bu elan'), h('b', null, money(e.own))),
-      h('div', { class: 'bz-tip__muted' }, `${e.n} oxşar elan · il ±${e.yearSpan} · yürüşə görə düzəliş edilib`)
+      h('div', { class: 'bz-tip__muted' }, `${e.n} oxşar elan · il ±${e.yearSpan} · il, yürüş və mühərrikə görə düzəliş edilib`)
     );
+  }
+
+  // "Bu qiymət oxşar elanların 82%-dən bahadır."
+  function percentileText(e) {
+    if (!e.ok || e.percentile == null) return '';
+    const p = Math.round(e.percentile * 100);
+    if (p >= 100) return 'Bu qiymət bütün oxşar elanlardan bahadır.';
+    if (p <= 0) return 'Bu qiymət bütün oxşar elanlardan ucuzdur.';
+    if (p >= 50) return `Bu qiymət oxşar elanların ${p}%-dən bahadır.`;
+    return `Bu qiymət oxşar elanların ${100 - p}%-dən ucuzdur.`;
   }
 
   function badge(rec, e) {
@@ -390,6 +401,7 @@
           h('div', { class: 'bz-range__side' }, h('div', { class: 'bz-label' }, 'Orta'), h('div', { class: 'bz-range__fair' }, money(e.fair)))
         ),
         gauge(e),
+        h('p', { class: 'bz-muted bz-pct' }, percentileText(e)),
       ];
     } else {
       body = [
@@ -408,7 +420,7 @@
       altsBlock(e),
       h('footer', { class: 'bz-panel__foot' },
         e.ok
-          ? `Təxmini hesablamadır: il ±${e.yearSpan}, mühərrik ±0.25 L, yürüşə görə düzəliş, təkrar elanlar bir dəfə sayılıb.` +
+          ? `Təxmini hesablamadır: il ±${e.yearSpan}, mühərrik ±${S.DEFAULTS.engineTol} L; il, yürüş, mühərrik və elanın xüsusiyyətlərinə görə düzəliş edilib, təkrar elanlar bir dəfə sayılıb.` +
               (e.stale ? ' Təzə elan az olduğu üçün 4 aydan köhnə elanlar da nəzərə alınıb.' : '')
           : 'Təxmini hesablamadır.')
     );

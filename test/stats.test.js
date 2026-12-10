@@ -156,7 +156,8 @@ test('estimate: hədəfin öz dublikatı müqayisəyə qatılmır', () => {
   const a = S.estimate(t, pool, rates);
   const b = S.estimate(t, pool.concat(twin), rates);
   assert.equal(a.n, b.n);
-  assert.equal(a.fair, b.fair);
+  // Dublikat yalnız marka/ümumi əmsalların fit-inə düşür: təsiri cüzidir.
+  assert.ok(Math.abs(b.fair / a.fair - 1) < 0.01, `${a.fair} vs ${b.fair}`);
 });
 
 test('estimate: 120 gündən köhnə elanlar müqayisəyə qatılmır', () => {
@@ -276,4 +277,95 @@ test('nearest: oxşar elanları hədəfə yaxınlığa görə sıralayır', () =
   assert.ok(list.length >= 5);
   const d = (r) => Math.abs(r.year - t.year) + Math.abs(r.km - t.km) / 30000;
   for (let i = 1; i < list.length; i++) assert.ok(d(list[i - 1]) <= d(list[i]) + 1e-9);
+});
+
+// ---- Mərhələ 5: model ----
+
+// Model qanunu: log p = log 30000 + 0.08·(il−2016) − 0.012·km/1e4 + 0.5·log(mühərrik/1.8)
+function market2(n, seed, opts = {}) {
+  let x = seed || 1;
+  const rnd = () => ((x = (x * 16807) % 2147483647) / 2147483647);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const year = 2012 + Math.floor(rnd() * 9);
+    const km = Math.round(40000 + rnd() * 200000);
+    const engine = [1.6, 1.8, 2.0, 2.4][Math.floor(rnd() * 4)];
+    let lp = Math.log(30000) + 0.08 * (year - 2016) - 0.012 * (km / 1e4) + 0.5 * Math.log(engine / 1.8) + (rnd() - 0.5) * 0.06;
+    if (opts.outliers && i % 6 === 0) lp += 0.8; // hər 6-cı elan 2.2 dəfə baha
+    out.push({ id: 'm' + i, key: opts.key || 'kia optima', title: 'X', year, km, engine, price: Math.round(Math.exp(lp)), cur: 'AZN' });
+  }
+  return out;
+}
+
+test('Huber: kənar dəyərlər il əmsalını pozmur', () => {
+  const recs = market2(90, 3, { outliers: true });
+  const ols = S.fitCoefs(recs, rates, { robust: 'none', hierarchical: false, shrinkK: 0 });
+  const hub = S.fitCoefs(recs, rates, { robust: 'huber', hierarchical: false, shrinkK: 0 });
+  assert.ok(Math.abs(hub.yearCoef - 0.08) <= Math.abs(ols.yearCoef - 0.08) + 1e-6, `huber ${hub.yearCoef} ols ${ols.yearCoef}`);
+  assert.ok(Math.abs(hub.yearCoef - 0.08) < 0.01, `huber ${hub.yearCoef}`);
+  assert.ok(Math.abs(hub.engineCoef - 0.5) < 0.12, `engine ${hub.engineCoef}`);
+});
+
+test('shrinkage: az elanda əmsal öncül dəyərə yaxındır, çox elanda fit-ə', () => {
+  const o = { hierarchical: false, shrinkK: 10, robust: 'none', engineTerm: false };
+  const few = S.fitCoefs(market2(5, 2).map((r) => Object.assign(r, { price: Math.round(r.price * Math.exp(0.07 * (r.year - 2016))) })), rates, o);
+  const many = S.fitCoefs(market2(200, 2).map((r) => Object.assign(r, { price: Math.round(r.price * Math.exp(0.07 * (r.year - 2016))) })), rates, o);
+  // Həqiqi il əmsalı 0.15, öncül 0.08
+  assert.ok(few.yearCoef > 0.08 && few.yearCoef < 0.12, `few ${few.yearCoef}`);
+  assert.ok(many.yearCoef > 0.14, `many ${many.yearCoef}`);
+  const three = S.fitCoefs(market2(3, 2), rates, o);
+  assert.equal(three.yearCoef, S.DEFAULTS.yearCoef, '4 elandan az: fit atılır');
+  assert.equal(three.fitted, false);
+});
+
+test('ierarxik öncül: az elanlı model markanın əmsalını götürür', () => {
+  const steep = (r) => Object.assign(r, { price: Math.round(r.price * Math.exp(0.06 * (r.year - 2016))) }); // il əmsalı 0.14
+  const brand = market2(150, 5, { key: 'kia sportage' }).map(steep);
+  const other = market2(150, 6, { key: 'toyota camry' });
+  const target = market2(3, 7, { key: 'kia rio' }).map(steep);
+  const o = { hierarchical: true, shrinkK: 10, engineTerm: false };
+  const c = S.fitCoefs(target, rates, o, brand.concat(other, target));
+  assert.equal(c.source, 'brand');
+  assert.ok(c.yearCoef > 0.12, `marka əmsalı: ${c.yearCoef}`);
+  const flat = S.fitCoefs(target, rates, Object.assign({}, o, { hierarchical: false }));
+  assert.equal(flat.yearCoef, S.DEFAULTS.yearCoef);
+});
+
+test('brandOf çox sözlü markaları tanıyır', () => {
+  assert.equal(S.brandOf('mercedes-benz e 220'), 'mercedes-benz');
+  assert.equal(S.brandOf('land rover range rover sport'), 'land rover');
+  assert.equal(S.brandOf('lada (vaz) 2107'), 'lada (vaz)');
+  assert.equal(S.brandOf('toyota prius'), 'toyota');
+});
+
+test('kmTerms: xətti, hissə-hissə və log', () => {
+  assert.deepEqual(S.kmTerms(150000, 'linear'), [15]);
+  assert.deepEqual(S.kmTerms(150000, 'piecewise'), [10, 5]);
+  assert.deepEqual(S.kmTerms(50000, 'piecewise'), [5, 0]);
+  assert.ok(Math.abs(S.kmTerms(90000, 'log')[0] - Math.log(10)) < 1e-12);
+});
+
+test('mühərrik düzəlişi: başqa həcmli elanlar hədəfin həcminə gətirilir', () => {
+  const pool = market2(120, 9);
+  const fair = 30000 * Math.exp(-0.012 * 14.5 + 0.5 * Math.log(2.0 / 1.8));
+  const t = { id: 't', key: 'kia optima', year: 2016, km: 145000, engine: 2.0, price: Math.round(fair), cur: 'AZN' };
+  const e = S.estimate(t, pool, rates);
+  assert.ok(e.ok);
+  assert.ok(Math.abs(e.diff) < 0.04, `diff ${e.diff}`);
+});
+
+test('persentil zolağı: ±7%-dən çox fərq, amma bazarın ortasındadırsa, normal', () => {
+  // Səpələnmə böyük olan bazar: ±25%
+  let x = 11;
+  const rnd = () => ((x = (x * 16807) % 2147483647) / 2147483647);
+  const pool = Array.from({ length: 60 }, (_, i) => ({ id: 'w' + i, key: 'k', year: 2016, km: 70000 + i * 1500, engine: 2, price: Math.round(20000 * (0.75 + rnd() * 0.5)), cur: 'AZN' }));
+  const est = S.estimate({ id: 't', key: 'k', year: 2016, km: 115000, engine: 2, price: 1, cur: 'AZN' }, pool, rates);
+  const t = { id: 't', key: 'k', year: 2016, km: 115000, engine: 2, price: Math.round(est.fair * 1.08), cur: 'AZN' };
+  const e = S.estimate(t, pool, rates);
+  assert.ok(e.diff >= 0.07 && e.percentile <= 0.7, `diff ${e.diff} pct ${e.percentile}`);
+  assert.equal(e.verdict, 'normal');
+  assert.equal(S.estimate(t, pool, rates, { percentileBand: false }).verdict, 'expensive');
+  const far = S.estimate(Object.assign({}, t, { price: Math.round(est.fair * 1.3) }), pool, rates);
+  assert.equal(far.verdict, 'expensive');
+  assert.ok(far.percentile > 0.9);
 });

@@ -154,5 +154,77 @@ qiymətləndirmək ortalamadan daha vacibdir.
 **Diqqət:** sintetik generatorda bu təsirlər (−25%, −22%, −5%) məlumdur, ona görə nəticə real bazarda bu qədər
 yaxşı olmaya bilər. Real ixracda `--variant=current,current+featureAdjust=false` ilə yoxlamaq lazımdır.
 
+## Mərhələ 5: statistik modelin gücləndirilməsi
+
+Hər alt bənd ayrıca, əvvəlkinin üstünə əlavə olunub. Sıra: `m4` (Mərhələ 4-ün yekunu) → 5.1 Huber →
+5.3 ierarxik öncül + shrinkage → 5.4a log(mühərrik) → 5.4b mühərrik fərqi ±0.5 L → yürüşün forması → 5.5 persentil → 5.6 satış.
+
+Yeni metrik (yalnız sintetik): **hökm düz** — "ucuz/baha/şübhəli" deyilən elanların neçə faizi həqiqi dəyərə görə də
+ucuz/bahadır; **tərs** — əksinə, 5%-dən çox (məs. "ucuz" deyilib, həqiqətən 5%+ bahadır). Persentil zolağını
+yalnız bununla ölçmək olar: o, bazar qiymətini dəyişmir, yalnız hökmü.
+
+Elan bol olan model (10 dəst, `npm run eval`):
+
+```
+v1                       MdAPE 7.56%  MAPE 13.29%  əhatə 71.0%  MdAPE* 4.89%  │ ortaq: MdAPE 7.54%  MdAPE* 4.84%  │ hökm düz: 80.3%, tərs: 6.0%
+m4                       MdAPE 6.87%  MAPE 12.02%  əhatə 66.8%  MdAPE* 3.99%  │ ortaq: MdAPE 6.95%  MdAPE* 4.04%  │ hökm düz: 84.6%, tərs: 4.8%
+5.1                      MdAPE 6.50%  MAPE 11.89%  əhatə 66.7%  MdAPE* 3.77%  │ ortaq: MdAPE 6.60%  MdAPE* 3.78%  │ hökm düz: 84.7%, tərs: 4.9%
+5.2 (tək)                MdAPE 6.60%  MAPE 11.98%  əhatə 66.8%  MdAPE* 3.71%  │ ortaq: MdAPE 6.62%  MdAPE* 3.72%  │ hökm düz: 85.0%, tərs: 4.7%
+5.3                      MdAPE 6.54%  MAPE 11.89%  əhatə 66.6%  MdAPE* 3.68%  │ ortaq: MdAPE 6.61%  MdAPE* 3.70%  │ hökm düz: 84.7%, tərs: 4.9%
+5.4a                     MdAPE 6.44%  MAPE 11.81%  əhatə 66.6%  MdAPE* 3.70%  │ ortaq: MdAPE 6.45%  MdAPE* 3.71%  │ hökm düz: 84.9%, tərs: 5.1%
+5.4b                     MdAPE 6.38%  MAPE 11.62%  əhatə 75.7%  MdAPE* 3.73%  │ ortaq: MdAPE 6.38%  MdAPE* 3.69%  │ hökm düz: 84.0%, tərs: 5.1%
+5.4b+kmMode=piecewise    MdAPE 6.28%  MAPE 11.54%  əhatə 76.0%  MdAPE* 3.67%  │ ortaq: MdAPE 6.36%  MdAPE* 3.59%  │ hökm düz: 83.8%, tərs: 5.1%
+5.4b+kmMode=log          MdAPE 6.49%  MAPE 11.62%  əhatə 75.8%  MdAPE* 3.70%  │ ortaq: MdAPE 6.50%  MdAPE* 3.63%  │ hökm düz: 84.0%, tərs: 5.2%
+current                  MdAPE 6.38%  MAPE 11.62%  əhatə 75.7%  MdAPE* 3.73%  │ ortaq: MdAPE 6.38%  MdAPE* 3.69%  │ hökm düz: 84.9%, tərs: 5.1%
+current+saleWeight=1.3   MdAPE 6.34%  MAPE 11.58%  əhatə 76.3%  MdAPE* 3.70%  │ ortaq: MdAPE 6.35%  MdAPE* 3.64%  │ hökm düz: 85.1%, tərs: 4.9%
+(ortaq:                  bütün variantların hökm verdiyi 2998 elan)
+```
+
+Az elanlı vəziyyət (`--n=150 --seeds=20`: dəst başına ~165 elan, 8 model; istifadəçi az model gəzəndə belə olur):
+
+```
+v1                       MdAPE 8.40%  MAPE 13.83%  əhatə 32.2%  MdAPE* 5.76%  │ ortaq: MdAPE 8.42%  MdAPE* 5.42%  │ hökm düz: 80.3%, tərs: 6.1%
+m4                       MdAPE 7.72%  MAPE 13.22%  əhatə 25.3%  MdAPE* 5.07%  │ ortaq: MdAPE 7.72%  MdAPE* 5.08%  │ hökm düz: 81.9%, tərs: 4.9%
+5.1                      MdAPE 7.23%  MAPE 12.98%  əhatə 25.4%  MdAPE* 4.96%  │ ortaq: MdAPE 7.23%  MdAPE* 4.96%  │ hökm düz: 83.8%, tərs: 4.6%
+5.2 (tək)                MdAPE 7.18%  MAPE 12.82%  əhatə 25.4%  MdAPE* 4.98%  │ ortaq: MdAPE 7.21%  MdAPE* 4.93%  │ hökm düz: 84.0%, tərs: 4.7%
+5.3                      MdAPE 7.21%  MAPE 12.79%  əhatə 25.4%  MdAPE* 4.81%  │ ortaq: MdAPE 7.27%  MdAPE* 4.80%  │ hökm düz: 83.9%, tərs: 4.7%
+5.4a                     MdAPE 6.96%  MAPE 12.84%  əhatə 25.3%  MdAPE* 4.86%  │ ortaq: MdAPE 7.07%  MdAPE* 4.87%  │ hökm düz: 83.2%, tərs: 4.8%
+5.4b                     MdAPE 6.76%  MAPE 11.90%  əhatə 36.4%  MdAPE* 4.59%  │ ortaq: MdAPE 6.98%  MdAPE* 4.86%  │ hökm düz: 82.6%, tərs: 5.3%
+5.4b+kmMode=piecewise    MdAPE 6.96%  MAPE 11.98%  əhatə 36.4%  MdAPE* 4.71%  │ ortaq: MdAPE 7.35%  MdAPE* 4.91%  │ hökm düz: 82.5%, tərs: 5.6%
+5.4b+kmMode=log          MdAPE 7.01%  MAPE 11.97%  əhatə 36.2%  MdAPE* 4.48%  │ ortaq: MdAPE 7.12%  MdAPE* 4.76%  │ hökm düz: 83.2%, tərs: 5.1%
+current                  MdAPE 6.76%  MAPE 11.90%  əhatə 36.4%  MdAPE* 4.59%  │ ortaq: MdAPE 6.98%  MdAPE* 4.86%  │ hökm düz: 84.6%, tərs: 4.6%
+current+saleWeight=1.3   MdAPE 6.79%  MAPE 11.96%  əhatə 36.6%  MdAPE* 4.72%  │ ortaq: MdAPE 7.04%  MdAPE* 5.01%  │ hökm düz: 84.3%, tərs: 4.5%
+(ortaq:                  bütün variantların hökm verdiyi 819 elan)
+```
+
+| Alt bənd | Nəticə | Qərar |
+|---|---|---|
+| 5.1 Huber IRLS (k = 1.0, 8 iterasiya) | MdAPE 6.87% → 6.50% (az elanda 7.72% → 7.23%); k = 0.7 / 1.345 / 2 daha pis | **saxlanıldı** |
+| 5.2 Shrinkage sabit dəyərlərə doğru (tək) | çox elanda MdAPE 6.50% → 6.60% (pis), az elanda 7.23% → 7.18% | tək halda saxlanılmadı |
+| 5.3 İerarxik öncül (marka → hamısı) + shrinkage k = 10 | MdAPE dəyişmir (±0.05, səs-küy; 20–40 dəstlə də), MdAPE\* az elanda 4.96% → 4.81%, MAPE azalır | **saxlanıldı**: əsas metrik neytraldır, həqiqi xəta azalır |
+| k = 5 / 10 / 15 / 30 | k = 10 MdAPE\*-a görə ən yaxşı | 10 |
+| 5.4a Reqressiyada log(mühərrik) | MdAPE 6.54% → 6.44% (az elanda 7.21% → 6.96%) | **saxlanıldı** |
+| 5.4b Mühərrik düzəldildiyi üçün oxşar elan ±0.25 → ±0.5 L | əhatə 66.6% → **75.7%**, MdAPE 6.44% → 6.38%; az elanda əhatə 25% → 36%, MdAPE 6.96% → 6.76% | **saxlanıldı** |
+| Yürüş: hissə-hissə (0–100 min, 100 min+) | çox elanda 6.38% → 6.28%, az elanda 6.76% → 6.96% | xətti qaldı (qarışıq nəticə) |
+| Yürüş: log(1 + km/10 000) | hər ikisində pis | geri qaytarıldı |
+| 5.5 "Normal" = ±7% və ya 30–70 persentil | MdAPE dəyişmir; hökm düz 84.0% → 84.9% (az elanda 82.6% → 84.6%), tərs 5.3% → 4.6% | **saxlanıldı** |
+| 5.6 Tez yox olan elanlara ×1.3 çəki | 10 dəstdə 6.38% → 6.34%, 20 dəstdə fərq yoxdur (6.43% → 6.43%), az elanda pis | **söndürüldü** (`saleWeight: 1`) |
+
+**Yekun (current), baseline v1 ilə:**
+
+| | v1 | current |
+|---|---|---|
+| MdAPE | 7.56% | **6.38%** |
+| MAPE | 13.29% | **11.62%** |
+| Əhatə | 71.0% | **75.7%** |
+| MdAPE\* | 4.89% | **3.73%** |
+| Hökm düz / tərs | 80.3% / 6.0% | **84.9% / 5.1%** |
+| Az elanda: MdAPE / əhatə | 8.40% / 32.2% | **6.76% / 36.4%** |
+
+Qeydlər:
+- 5.3-ün faydası əsasən çox az elanlı modellərdədir (sintetik dəstlərdə hər modeldə onlarla elan var, ona görə təsir kiçikdir).
+- Huber, ierarxiya və mühərrik əmsalı hesabı ağırlaşdırır (`npm run eval` ~0.2 s → ~15 s). Brauzerdə marka/ümumi fit keşlənir.
+- Mühərrik ±0.5 L genişləndikdən sonra əhatə baseline-dan yuxarıdır, yəni Mərhələ 2–4-də itirilən əhatə geri qayıdıb.
+
 Real ixracla ölçmə hələ edilməyib: popup-dakı "Məlumatı ixrac et (JSON)" düyməsi ilə fayl alıb
 `node scripts/eval.js <fayl> --variant=v1,current` işlətmək lazımdır.

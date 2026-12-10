@@ -1,7 +1,7 @@
 // Bazarla — modelin dəqiqliyini ölçür (leave-one-out).
 //
 //   node scripts/eval.js <export.json> [--variant=current] [--usd=1.7 --eur=1.9] [--json]
-//   node scripts/eval.js --synthetic [--seeds=10] [--featureShare=0.35] [--variant=v1,current]
+//   node scripts/eval.js --synthetic [--seeds=10] [--n=420] [--featureShare=0.35] [--variant=v1,current]
 //   Variantın parametrlərini dəyişmək: --variant=current,current+unknownWeight=0.5
 //
 // Hər qeyd üçün qalan qeydlərlə bazar qiyməti hesablanır və elanın öz qiyməti ilə müqayisə olunur.
@@ -22,7 +22,9 @@ const S = require('../lib/stats.js');
 
 // Müqayisə üçün variantlar: stats.js-ə ötürülən opts.
 // "current" — kodun hazırkı standart ayarları; "v1" — ilk versiyanın üsulu.
-const V1 = { maxAgeDays: Infinity, ageTau: Infinity, staleFallback: false, dedupe: false, features: false };
+// Mərhələ 5-in bütün dəyişiklikləri sönülü (əvvəlki variantlar dəyişməsin deyə).
+const M5_OFF = { robust: 'none', shrinkK: 0, hierarchical: false, engineTerm: false, engineTol: 0.25, kmMode: 'linear', percentileBand: false, saleWeight: 1 };
+const V1 = Object.assign({}, M5_OFF, { maxAgeDays: Infinity, ageTau: Infinity, staleFallback: false, dedupe: false, features: false });
 const VARIANTS = {
   current: {},
   v1: V1,
@@ -32,7 +34,10 @@ const VARIANTS = {
   'm2-age60': Object.assign({}, V1, { maxAgeDays: 120, ageTau: 60 }),
   'm2-dedupe': Object.assign({}, V1, { dedupe: true }),
   // Mərhələ 4: xüsusiyyətlər olmadan (Mərhələ 2-nin yekunu)
-  m2: { features: false },
+  m2: Object.assign({}, M5_OFF, { features: false }),
+  // Mərhələ 5: Mərhələ 4-ün yekunu (reqressiya dəyişiklikləri olmadan)
+  m4: M5_OFF,
+  'm5-band': { percentileBand: [0.3, 0.7] },
 };
 VARIANTS.baseline = VARIANTS.v1;
 
@@ -62,7 +67,10 @@ function evaluate(records, rates, opts) {
     if (e.ok) {
       row.ape = Math.abs(e.fair - own) / own;
       row.verdict = e.verdict;
-      if (t.trueFair > 0) row.apeTrue = Math.abs(e.fair - t.trueFair) / t.trueFair;
+      if (t.trueFair > 0) {
+        row.apeTrue = Math.abs(e.fair - t.trueFair) / t.trueFair;
+        row.trueDiff = own / t.trueFair - 1;
+      }
     }
     out.push(row);
   }
@@ -75,8 +83,14 @@ function summarize(rows) {
   const trues = ok.filter((r) => r.apeTrue != null).map((r) => r.apeTrue);
   const dist = {};
   for (const v of VERDICTS) dist[v] = ok.length ? ok.filter((r) => r.verdict === v).length / ok.length : 0;
+  // Hökmün düzgünlüyü (yalnız sintetik): "ucuz" deyilən elan həqiqətən ucuzdurmu, "baha" deyilən bahadırmı.
+  const called = ok.filter((r) => r.trueDiff != null && (r.verdict === 'cheap' || r.verdict === 'expensive' || r.verdict === 'suspicious'));
+  const right = called.filter((r) => (r.verdict === 'expensive' ? r.trueDiff > 0 : r.trueDiff < 0));
+  const wrongSide = called.filter((r) => (r.verdict === 'expensive' ? r.trueDiff < -0.05 : r.trueDiff > 0.05));
   return {
     n: rows.length,
+    verdictPrecision: called.length ? right.length / called.length : null,
+    verdictWrong: called.length ? wrongSide.length / called.length : null,
     coverage: rows.length ? ok.length / rows.length : 0,
     mdape: median(apes),
     mape: mean(apes),
@@ -121,6 +135,7 @@ function parseArgs(argv) {
     else if (m[1] === 'json') args.json = true;
     else if (m[1] === 'top') args.top = +m[2];
     else if (m[1] === 'featureShare') args.featureShare = +m[2];
+    else if (m[1] === 'n') args.n = +m[2];
     else throw new Error(`Naməlum parametr: ${a}`);
   }
   return args;
@@ -147,7 +162,9 @@ function datasets(args) {
   if (args.synthetic) {
     const syn = require('../test/fixtures/synthetic.js');
     const out = [];
-    const gen = args.featureShare != null ? { featureShare: args.featureShare } : {};
+    const gen = {};
+    if (args.featureShare != null) gen.featureShare = args.featureShare;
+    if (args.n) gen.n = args.n;
     for (let s = 1; s <= args.seeds; s++) out.push({ name: `sintetik #${s}`, listings: syn.generate(Object.assign({ seed: s }, gen)), rates: syn.RATES });
     return out;
   }
@@ -166,7 +183,7 @@ function resolveVariant(spec) {
   const opts = Object.assign({}, VARIANTS[name]);
   for (const kv of extra) {
     const [k, v] = kv.split('=');
-    opts[k] = v === 'true' ? true : v === 'false' ? false : v === 'Infinity' ? Infinity : +v;
+    opts[k] = v === 'true' ? true : v === 'false' ? false : v === 'Infinity' ? Infinity : isFinite(+v) && v !== '' ? +v : v;
   }
   return opts;
 }
@@ -213,12 +230,16 @@ function main() {
       const c = out.common.byVariant[v];
       console.log(
         `${pad(v, 24, true)} MdAPE ${pc(o.mdape, 2)}  MAPE ${pc(o.mape, 2)}  əhatə ${pc(o.coverage)}${o.mdapeTrue != null ? `  MdAPE* ${pc(o.mdapeTrue, 2)}` : ''}` +
-          `  │ ortaq: MdAPE ${pc(c.mdape, 2)}${c.mdapeTrue != null ? `  MdAPE* ${pc(c.mdapeTrue, 2)}` : ''}`
+          `  │ ortaq: MdAPE ${pc(c.mdape, 2)}${c.mdapeTrue != null ? `  MdAPE* ${pc(c.mdapeTrue, 2)}` : ''}` +
+          (o.verdictPrecision != null ? `  │ hökm düz: ${pc(o.verdictPrecision)}, tərs: ${pc(o.verdictWrong)}` : '')
       );
     }
     console.log(`(ortaq: bütün variantların hökm verdiyi ${out.common.n} elan)`);
   }
-  if (out.sets.some((s) => s.name.startsWith('sintetik'))) console.log('\n* MdAPE*: həqiqi (səs-küysüz) bazar dəyərinə görə xəta, yalnız sintetik məlumatda.');
+  if (out.sets.some((s) => s.name.startsWith('sintetik'))) {
+    console.log('\n* MdAPE*: həqiqi (səs-küysüz) bazar dəyərinə görə xəta, yalnız sintetik məlumatda.');
+    console.log('  hökm düz: "ucuz/baha" deyilən elanların neçə faizi həqiqətən ucuz/bahadır; tərs: əksinə, 5%-dən çox.');
+  }
 }
 
 if (require.main === module) {
