@@ -21,9 +21,15 @@ const S = require('../lib/stats.js');
 
 // Müqayisə üçün variantlar: stats.js-ə ötürülən opts.
 // "current" — kodun hazırkı standart ayarları; "v1" — ilk versiyanın üsulu.
+const V1 = { maxAgeDays: Infinity, ageTau: Infinity, staleFallback: false, dedupe: false };
 const VARIANTS = {
   current: {},
-  v1: {},
+  v1: V1,
+  // Mərhələ 2: köhnə qeydlər və dublikatlar ayrı-ayrılıqda
+  'm2-age': Object.assign({}, V1, { maxAgeDays: 120 }),
+  'm2-age-fallback': Object.assign({}, V1, { maxAgeDays: 120, staleFallback: true }),
+  'm2-age60': Object.assign({}, V1, { maxAgeDays: 120, ageTau: 60 }),
+  'm2-dedupe': Object.assign({}, V1, { dedupe: true }),
 };
 VARIANTS.baseline = VARIANTS.v1;
 
@@ -100,7 +106,7 @@ function loadExport(file) {
 }
 
 function parseArgs(argv) {
-  const args = { files: [], variants: ['current'], seeds: 5, json: false };
+  const args = { files: [], variants: ['current'], seeds: 10, json: false };
   for (const a of argv) {
     const m = a.match(/^--([^=]+)(?:=(.*))?$/);
     if (!m) args.files.push(a);
@@ -148,17 +154,42 @@ function datasets(args) {
   });
 }
 
+// Variant adı və istəyə görə əlavə parametrlər: "current+ageTau=120+maxAgeDays=180".
+function resolveVariant(spec) {
+  const [name, ...extra] = spec.split('+');
+  if (!VARIANTS[name]) throw new Error(`Naməlum variant: ${name}. Mövcud: ${Object.keys(VARIANTS).join(', ')}`);
+  const opts = Object.assign({}, VARIANTS[name]);
+  for (const kv of extra) {
+    const [k, v] = kv.split('=');
+    opts[k] = v === 'true' ? true : v === 'false' ? false : v === 'Infinity' ? Infinity : +v;
+  }
+  return opts;
+}
+
 function run(args) {
   const sets = datasets(args);
   const results = {};
+  const rowsBy = {};
   for (const v of args.variants) {
-    if (!VARIANTS[v]) throw new Error(`Naməlum variant: ${v}. Mövcud: ${Object.keys(VARIANTS).join(', ')}`);
+    const opts = resolveVariant(v);
     let rows = [];
     // Hər dəst ayrıca qiymətləndirilir: fərqli dəstlərin qeydləri bir-birinə qarışmır.
-    for (const d of sets) rows = rows.concat(evaluate(d.listings, d.rates, VARIANTS[v]));
+    sets.forEach((d, i) => {
+      rows = rows.concat(evaluate(d.listings, d.rates, opts).map((r) => Object.assign(r, { uid: i + ':' + r.id })));
+    });
+    rowsBy[v] = rows;
     results[v] = report(rows, args.top);
   }
-  return { sets: sets.map((d) => ({ name: d.name, n: d.listings.length })), results };
+  // Ortaq hissə: bütün variantların hökm verə bildiyi elanlar. Əhatə fərqli olanda
+  // MdAPE yalnız bu hissədə ədalətli müqayisə olunur.
+  let common = null;
+  if (args.variants.length > 1) {
+    const okSets = args.variants.map((v) => new Set(rowsBy[v].filter((r) => r.ok).map((r) => r.uid)));
+    const shared = new Set([...okSets[0]].filter((u) => okSets.every((s) => s.has(u))));
+    common = { n: shared.size, byVariant: {} };
+    for (const v of args.variants) common.byVariant[v] = summarize(rowsBy[v].filter((r) => shared.has(r.uid)));
+  }
+  return { sets: sets.map((d) => ({ name: d.name, n: d.listings.length })), results, common };
 }
 
 function main() {
@@ -174,8 +205,13 @@ function main() {
     console.log('\n=== Müqayisə (ümumi) ===');
     for (const [v, rep] of Object.entries(out.results)) {
       const o = rep.overall;
-      console.log(`${pad(v, 14, true)} MdAPE ${pc(o.mdape, 2)}  MAPE ${pc(o.mape, 2)}  əhatə ${pc(o.coverage)}${o.mdapeTrue != null ? `  MdAPE* ${pc(o.mdapeTrue, 2)}` : ''}`);
+      const c = out.common.byVariant[v];
+      console.log(
+        `${pad(v, 24, true)} MdAPE ${pc(o.mdape, 2)}  MAPE ${pc(o.mape, 2)}  əhatə ${pc(o.coverage)}${o.mdapeTrue != null ? `  MdAPE* ${pc(o.mdapeTrue, 2)}` : ''}` +
+          `  │ ortaq: MdAPE ${pc(c.mdape, 2)}${c.mdapeTrue != null ? `  MdAPE* ${pc(c.mdapeTrue, 2)}` : ''}`
+      );
     }
+    console.log(`(ortaq: bütün variantların hökm verdiyi ${out.common.n} elan)`);
   }
   if (out.sets.some((s) => s.name.startsWith('sintetik'))) console.log('\n* MdAPE*: həqiqi (səs-küysüz) bazar dəyərinə görə xəta, yalnız sintetik məlumatda.');
 }
@@ -189,4 +225,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { VARIANTS, evaluate, summarize, report, loadExport, parseArgs, run, median };
+module.exports = { VARIANTS, resolveVariant, evaluate, summarize, report, loadExport, parseArgs, run, median };

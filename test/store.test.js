@@ -27,3 +27,29 @@ test('exportData yalnız ağ siyahıdakı sahələri götürür', () => {
   assert.deepEqual(d.listings[0].history, [{ t: 1, price: 2, cur: 'AZN' }]);
   assert.equal(ST.exportFileName(new Date(2026, 11, 9, 12).getTime()), 'bazarla-export-2026-12-09.json');
 });
+
+test('prune 180 gündən köhnə qeydləri silir, izlənənləri saxlayır', () => {
+  const now = Date.UTC(2026, 11, 1);
+  const day = 864e5;
+  const all = {
+    a: { id: 'a', lastSeen: now - 10 * day },
+    b: { id: 'b', lastSeen: now - 200 * day },
+    c: { id: 'c', lastSeen: now - 365 * day },
+    d: { id: 'd' }, // tarixsiz köhnə qeyd: saxlanılır
+  };
+  const out = ST.prune(all, now, ['c']);
+  assert.deepEqual(Object.keys(out).sort(), ['a', 'c', 'd']);
+  const small = { a: all.a };
+  assert.equal(ST.prune(small, now), small, 'dəyişiklik yoxdursa, eyni obyekt qaytarılır');
+});
+
+test('prune say limitini aşanda ən köhnələri silir', () => {
+  const now = Date.UTC(2026, 11, 1);
+  const all = {};
+  for (let i = 0; i < ST.MAX_RECORDS + 5; i++) all['x' + i] = { id: 'x' + i, lastSeen: now - i * 1000 };
+  const out = ST.prune(all, now, ['x' + (ST.MAX_RECORDS + 4)]);
+  assert.equal(Object.keys(out).length, ST.MAX_RECORDS);
+  assert.ok(out['x' + (ST.MAX_RECORDS + 4)], 'izlənən qeyd saxlanılır');
+  assert.ok(out.x0);
+  assert.ok(!out['x' + (ST.MAX_RECORDS + 3)]);
+});

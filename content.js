@@ -362,7 +362,10 @@
       historyBlock(full),
       altsBlock(e),
       h('footer', { class: 'bz-panel__foot' },
-        e.ok ? `Təxmini hesablamadır: il ±${e.yearSpan}, mühərrik ±0.25 L, yürüşə görə düzəliş.` : 'Təxmini hesablamadır.')
+        e.ok
+          ? `Təxmini hesablamadır: il ±${e.yearSpan}, mühərrik ±0.25 L, yürüşə görə düzəliş, təkrar elanlar bir dəfə sayılıb.` +
+              (e.stale ? ' Təzə elan az olduğu üçün 4 aydan köhnə elanlar da nəzərə alınıb.' : '')
+          : 'Təxmini hesablamadır.')
     );
   }
 

@@ -92,3 +92,102 @@ test('flags: az yürüş, qiymət endirimi, dublikat', () => {
   const kinds = S.flags(t, [t, twin], null, now).map((f) => f.kind);
   assert.deepEqual(kinds.sort(), ['duplicate', 'lowKm', 'old', 'priceDrops']);
 });
+
+test('weightedQuantile: bərabər çəkilərdə quantile ilə eynidir', () => {
+  const vs = [5, 1, 9, 3, 7, 2];
+  const sorted = vs.slice().sort((a, b) => a - b);
+  for (const q of [0, 0.25, 0.5, 0.75, 1]) {
+    assert.equal(S.weightedQuantile(vs.map((v) => ({ v, w: 2 })), q), S.quantile(sorted, q));
+  }
+});
+
+test('weightedQuantile: ağır çəkili dəyər medianı özünə çəkir, sıfır çəki nəzərə alınmır', () => {
+  const items = [{ v: 1, w: 1 }, { v: 2, w: 1 }, { v: 10, w: 8 }];
+  assert.ok(S.weightedQuantile(items, 0.5) >= 8, 'median ağır dəyərə yaxındır');
+  assert.equal(S.weightedQuantile([{ v: 1, w: 1 }, { v: 100, w: 0 }, { v: 3, w: 1 }], 0.5), 2);
+  // Çox kiçik çəkili element medianı demək olar dəyişmir
+  const m = S.weightedQuantile([{ v: 0, w: 1 }, { v: 5, w: 0.001 }, { v: 10, w: 1 }], 0.5);
+  assert.ok(Math.abs(m - 5) < 0.1, `median ${m}`);
+  // Monotonluq
+  let prev = -Infinity;
+  for (let q = 0; q <= 1.0001; q += 0.05) {
+    const x = S.weightedQuantile(items, q);
+    assert.ok(x >= prev);
+    prev = x;
+  }
+  assert.ok(Number.isNaN(S.weightedQuantile([], 0.5)));
+});
+
+test('dedupe: təkrar elanlar bir qrupdur, ən təzəsi saxlanılır', () => {
+  const base = { key: 'toyota prius', year: 2016, engine: 1.8, price: 20000, cur: 'AZN' };
+  const recs = [
+    Object.assign({ id: 'a', km: 100000, lastSeen: 10 }, base),
+    Object.assign({ id: 'b', km: 100600, lastSeen: 30 }, base),
+    Object.assign({ id: 'c', km: 101400, lastSeen: 20 }, base), // b ilə 800 km fərq: zəncir
+    Object.assign({ id: 'd', km: 140000, lastSeen: 5 }, base),
+    Object.assign({ id: 'e', km: 100000, lastSeen: 50 }, base, { engine: 2.0 }), // başqa mühərrik
+    Object.assign({ id: 'f', km: 100000, lastSeen: 50 }, base, { year: 2017 }),
+    Object.assign({ id: 'g', km: null, lastSeen: 1 }, base),
+    Object.assign({ id: 'h', km: null, lastSeen: 2 }, base), // yürüş məlum deyil: dublikat deyil
+  ];
+  const ids = S.dedupe(recs).map((r) => r.id).sort();
+  assert.deepEqual(ids, ['b', 'd', 'e', 'f', 'g', 'h']);
+  assert.ok(S.isTwin(recs[0], Object.assign({}, recs[0], { id: 'z', engine: 1.9 })));
+  assert.ok(!S.isTwin(recs[0], Object.assign({}, recs[0], { id: 'z', engine: 2.0 })));
+  assert.ok(!S.isTwin(recs[0], Object.assign({}, recs[0], { id: 'z', km: 101001 })));
+});
+
+test('estimate: dublikatlar medianı özünə çəkmir', () => {
+  const pool = market(40);
+  const fair = 30000 * Math.pow(0.988, 14.5);
+  // Eyni baha maşın 12 dəfə yerləşdirilib
+  const copies = Array.from({ length: 12 }, (_, i) => ({ id: 'dup' + i, key: 'toyota prius', title: 'Toyota Prius', year: 2016, km: 150000 + i * 50, engine: 1.8, price: Math.round(fair * 1.4), cur: 'AZN', lastSeen: 1000 + i }));
+  const t = { id: 't', key: 'toyota prius', year: 2016, km: 145000, engine: 1.8, price: Math.round(fair), cur: 'AZN' };
+  const withDedupe = S.estimate(t, pool.concat(copies), rates);
+  const without = S.estimate(t, pool.concat(copies), rates, { dedupe: false });
+  assert.ok(withDedupe.fair < without.fair, `${withDedupe.fair} < ${without.fair}`);
+  assert.equal(withDedupe.verdict, 'normal');
+});
+
+test('estimate: hədəfin öz dublikatı müqayisəyə qatılmır', () => {
+  const pool = market(80);
+  const t = { id: 't', key: 'toyota prius', year: 2016, km: 145000, engine: 1.8, price: 50000, cur: 'AZN' };
+  const twin = Object.assign({}, t, { id: 'tw', km: 145300 });
+  const a = S.estimate(t, pool, rates);
+  const b = S.estimate(t, pool.concat(twin), rates);
+  assert.equal(a.n, b.n);
+  assert.equal(a.fair, b.fair);
+});
+
+test('estimate: 120 gündən köhnə elanlar müqayisəyə qatılmır', () => {
+  const now = Date.UTC(2026, 11, 1);
+  const fresh = market(80).map((r) => Object.assign(r, { lastSeen: now - 10 * 864e5 }));
+  const stale = market(80, 7).map((r) => Object.assign(r, { id: 's' + r.id, price: r.price * 2, lastSeen: now - 200 * 864e5 }));
+  const fair = 30000 * Math.pow(0.988, 14.5);
+  const t = { id: 't', key: 'toyota prius', year: 2016, km: 145000, engine: 1.8, price: Math.round(fair), cur: 'AZN' };
+  const e = S.estimate(t, fresh.concat(stale), rates, { now });
+  assert.equal(e.verdict, 'normal');
+  assert.ok(Math.abs(e.diff) < 0.06, `diff ${e.diff}`);
+  const old = S.estimate(t, fresh.concat(stale), rates, { now, maxAgeDays: Infinity });
+  assert.ok(old.fair > e.fair * 1.03, `filtr olmadan köhnə baha qiymətlər medianı qaldırır: ${old.fair} / ${e.fair}`);
+});
+
+test('estimate: yaş çəkisi təzə elanlara üstünlük verir', () => {
+  const now = Date.UTC(2026, 11, 1);
+  const fresh = market(40).map((r) => Object.assign(r, { lastSeen: now }));
+  const older = market(40, 9).map((r) => Object.assign(r, { id: 'o' + r.id, price: r.price * 1.2, lastSeen: now - 100 * 864e5 }));
+  const t = { id: 't', key: 'toyota prius', year: 2016, km: 145000, engine: 1.8, price: 25000, cur: 'AZN' };
+  const flat = S.estimate(t, fresh.concat(older), rates, { now });
+  const weighted = S.estimate(t, fresh.concat(older), rates, { now, ageTau: 60 });
+  assert.ok(weighted.fair < flat.fair, `${weighted.fair} < ${flat.fair}`);
+});
+
+test('estimate: təzə elan azdırsa, köhnələr ehtiyat kimi götürülür', () => {
+  const now = Date.UTC(2026, 11, 1);
+  const old = market(40).map((r) => Object.assign(r, { lastSeen: now - 150 * 864e5 }));
+  const t = { id: 't', key: 'toyota prius', year: 2016, km: 145000, engine: 1.8, price: 25000, cur: 'AZN' };
+  const e = S.estimate(t, old, rates, { now });
+  assert.ok(e.ok);
+  assert.equal(e.stale, true);
+  assert.equal(S.estimate(t, old, rates, { now, staleFallback: false }).ok, false);
+});
