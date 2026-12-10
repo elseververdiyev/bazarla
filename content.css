@@ -52,6 +52,8 @@
 .bz-tip__row { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
 .bz-tip__row span { color: #a9b2c3; }
 .bz-tip__muted { margin-top: 6px; color: #a9b2c3; font-size: 12px; }
+.bz-tip__pct { margin: -2px 0 6px; color: #d5dbe6; }
+.bz-pct { margin: 2px 0 0; }
 
 /* Status çipi */
 .bz-chip {
@@ -147,6 +149,8 @@
 .bz-gauge__own--suspicious { background: #e07a10; }
 .bz-gauge__labels { position: relative; height: 18px; margin-top: 4px; font-size: 11.5px; color: #6b7484; }
 .bz-gauge__labels span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.bz-gauge__labels.is-tight .bz-gauge__lo { transform: translateX(calc(-100% + 4px)); }
+.bz-gauge__labels.is-tight .bz-gauge__hi { transform: translateX(-4px); }
 
 .bz-flags { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
 .bz-flag { padding: 7px 10px 7px 30px; border-radius: 10px; position: relative; font-size: 12.5px; }
@@ -176,3 +180,77 @@
 .bz-alts__diff { font-size: 12px; font-weight: 650; color: #12703c; background: #e7f6ed; padding: 1px 6px; border-radius: 6px; }
 
 .bz-panel__foot { margin-top: 10px; color: #8a94a3; font-size: 11.5px; }
+
+/* ⭐ izləmə düyməsi */
+.bz-star {
+  position: relative;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  margin: 4px 0 0 4px;
+  padding: 0;
+  border: 1px solid #e3e7ee;
+  border-radius: 999px;
+  background: #fff;
+  color: #8a94a3;
+  font: 14px/1 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.bz-star:hover { color: #b7791f; border-color: #f2d49b; }
+.bz-star.is-on { color: #c58a12; background: #fff8e6; border-color: #f2d49b; }
+.products-i__price .bz-star { margin: 0 0 0 4px; }
+.bz-star--panel { margin: 0 0 0 8px; width: 28px; height: 26px; font-size: 16px; }
+
+/* Siyahı səhifəsində sıralama paneli */
+.bz-sortbar {
+  position: fixed;
+  right: 16px;
+  bottom: 58px;
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: #fff;
+  color: #1d2433;
+  border: 1px solid #e3e7ee;
+  box-shadow: 0 6px 20px rgba(16, 24, 40, 0.12);
+  font: 12.5px/18px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+.bz-sortbar__label { color: #6b7484; font-weight: 600; }
+.bz-sortbar__only { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: #3e4a5c; }
+.bz-sortbar__only input { margin: 0; accent-color: #1f4fd6; }
+.bz-segs { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.bz-seg {
+  padding: 2px 9px;
+  border: 1px solid #dde1e7;
+  border-radius: 999px;
+  background: #f7f8fa;
+  color: #3e4a5c;
+  font: 600 12px/18px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  cursor: pointer;
+}
+.bz-seg.is-on { background: #eaf0ff; border-color: #c9d6fb; color: #1f4fd6; }
+.bz-hidden { display: none !important; }
+
+/* Panel: bazarlıq, dəyər itirmə, trend, rəy */
+.bz-offer__row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.bz-offer__price { font-size: 17px; font-weight: 750; color: #12703c; }
+.bz-offer .bz-muted { margin: 4px 0 0; }
+.bz-depr { margin: 6px 0 0; }
+.bz-trend__svg { display: block; width: 100%; height: 56px; margin-top: 6px; }
+.bz-trend__line { fill: none; stroke: #1f4fd6; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.bz-trend__dot { fill: #fff; stroke: #1f4fd6; stroke-width: 1.5; }
+.bz-trend__dot.is-last { fill: #1f4fd6; }
+.bz-trend .bz-muted { margin: 2px 0 0; }
+.bz-fb { margin-top: 10px; }
+.bz-fb__link { padding: 0; border: 0; background: none; color: #6b7484; font: 12px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; text-decoration: underline; cursor: pointer; }
+.bz-fb__link:hover { color: #1f4fd6; }
+.bz-fb__note { display: block; width: 100%; margin: 6px 0; padding: 6px 8px; border: 1px solid #dde1e7; border-radius: 8px; font: 12.5px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; resize: vertical; }
+.bz-fb__save { padding: 3px 10px; border: 1px solid #c9d6fb; border-radius: 8px; background: #eaf0ff; color: #1f4fd6; font: 600 12px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; cursor: pointer; }
+.bz-fb__save:disabled { opacity: 0.5; cursor: default; }
