@@ -12,6 +12,8 @@
   const SEARCH_CACHE_MS = 6 * 60 * 60 * 1000;
   const FETCH_GAP_MS = 1200;
   const FILTER_RETRY_MS = 7 * 24 * 60 * 60 * 1000; // işləməyən filtri 7 gündən sonra yenidən yoxla
+  const DETAIL_CACHE_MS = 7 * 24 * 60 * 60 * 1000; // oxşar elanın səhifəsi 7 gün ərzində təkrar oxunmur
+  const MAX_DETAIL_FETCHES = 10; // bir səhifə açılışında ən çox bu qədər elan səhifəsi
 
   const state = { settings: null, rates: FALLBACK_RATES, all: {} };
 
@@ -56,7 +58,7 @@
 
   async function getSettings() {
     const got = await chrome.storage.local.get('settings');
-    return Object.assign({ enabled: true, extraPages: 2, threshold: 7 }, got.settings || {});
+    return Object.assign({ enabled: true, extraPages: 2, threshold: 7, readDetails: false }, got.settings || {});
   }
 
   async function getRates() {
@@ -375,7 +377,7 @@
       h('img', { class: 'bz-logo', src: chrome.runtime.getURL('icons/icon32.png'), alt: '' }),
       h('span', { class: 'bz-panel__brand' }, 'Bazarla'),
       h('span', { class: 'bz-panel__meta' }, loading ? h('span', { class: 'bz-spin' }) : null,
-        e.ok ? `${e.n} oxşar elan əsasında` : loading ? 'oxşar elanlar oxunur…' : '')
+        typeof loading === 'string' ? loading : e.ok ? `${e.n} oxşar elan əsasında` : loading ? 'oxşar elanlar oxunur…' : '')
     );
 
     let body;
@@ -439,6 +441,42 @@
       await fetchComparables(d.rec, absUrl(d.searchUrl), pages);
       mountPanel(panel(d.rec, estimateFor(d.rec), false), d.priceEl);
     }
+    if (state.settings.readDetails) {
+      const n = await readComparableDetails(d.rec, (i, total) =>
+        mountPanel(panel(d.rec, estimateFor(d.rec), `oxşar elanların səhifələri oxunur… ${i}/${total}`), d.priceEl)
+      );
+      if (n > 0) mountPanel(panel(d.rec, estimateFor(d.rec), false), d.priceEl);
+    }
+  }
+
+  // Ən yaxın oxşar elanların səhifələrini ardıcıl oxuyur: vəziyyəti, bazarı, yanacağı və s. öyrənmək üçün.
+  async function readComparableDetails(rec, progress) {
+    const full = state.all[rec.id] || rec;
+    const now = Date.now();
+    const todo = S.nearest(full, records(), state.rates, { threshold: state.settings.threshold / 100 })
+      .filter((r) => !r.detailAt || now - r.detailAt > DETAIL_CACHE_MS)
+      .slice(0, MAX_DETAIL_FETCHES);
+    let i = 0;
+    for (const r of todo) {
+      progress(++i, todo.length);
+      const url = absUrl(r.url || `/autos/${r.id}`);
+      let got = null;
+      try {
+        const res = await fetch(url, { credentials: 'include' });
+        if (res.ok) {
+          const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+          const d = P.extractDetail(doc, url);
+          if (d && d.rec.id === r.id) got = d.rec;
+        }
+      } catch (e) {
+        // şəbəkə xətası
+      }
+      // Oxunmasa da, bu elan 7 gün ərzində yenidən yoxlanılmır.
+      if (got) state.all = await ST.upsertMany([Object.assign(got, { url, detailAt: Date.now() })]);
+      else state.all = await ST.patchMany([{ id: r.id, detailAt: Date.now() }]);
+      if (i < todo.length) await sleep(FETCH_GAP_MS);
+    }
+    return todo.length;
   }
 
   // Əvvəlcə hədəfli axtarış (il ±2, mühərrik ±0.2 L). Nəticə 5 elandan azdırsa və ya filtr

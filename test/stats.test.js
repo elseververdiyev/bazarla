@@ -191,3 +191,89 @@ test('estimate: təzə elan azdırsa, köhnələr ehtiyat kimi götürülür', (
   assert.equal(e.stale, true);
   assert.equal(S.estimate(t, old, rates, { now, staleFallback: false }).ok, false);
 });
+
+// ---- Mərhələ 4: xüsusiyyətlər ----
+
+const syn = require('./fixtures/synthetic.js');
+
+test('compatible: sərt filtr yalnız hər iki tərəf məlum olanda', () => {
+  const t = { isNew: false, fuel: 'hybrid', market: 'us', damaged: false };
+  assert.equal(S.compatible(t, {}), true, 'bilinməyən dəyər uyğundur');
+  assert.equal(S.compatible(t, { isNew: true }), false);
+  assert.equal(S.compatible(t, { fuel: 'petrol' }), false);
+  assert.equal(S.compatible(t, { market: 'eu' }), false);
+  assert.equal(S.compatible(t, { market: 'us' }), true);
+  assert.equal(S.compatible({ market: 'eu' }, { market: 'kr' }), true, 'Amerikadan başqa bazarlar fərqləndirilmir');
+  assert.equal(S.compatible(t, { damaged: true }), false);
+  assert.equal(S.compatible(t, { market: 'eu', damaged: true }, true), true, 'relaxed: bazar və vuruq nəzərə alınmır');
+  assert.equal(S.compatible(t, { fuel: 'petrol' }, true), false, 'relaxed: yanacaq yenə nəzərə alınır');
+});
+
+test('estimate: hibrid benzinli ilə müqayisə olunmur', () => {
+  const pool = market(80).map((r, i) => Object.assign(r, { fuel: i % 2 ? 'petrol' : 'hybrid', price: i % 2 ? r.price * 1.5 : r.price }));
+  const fair = 30000 * Math.pow(0.988, 14.5);
+  const t = { id: 't', key: 'toyota prius', year: 2016, km: 145000, engine: 1.8, price: Math.round(fair), cur: 'AZN', fuel: 'hybrid' };
+  const e = S.estimate(t, pool, rates);
+  assert.equal(e.verdict, 'normal');
+  const petrol = S.estimate(Object.assign({}, t, { fuel: 'petrol' }), pool, rates);
+  assert.ok(petrol.diff < -0.25, `benzinli üçün bazar daha bahadır: ${petrol.diff}`);
+});
+
+test('featureEffects məlumatdan Amerika və vuruq təsirini tapır', () => {
+  const recs = [];
+  for (let s = 1; s <= 3; s++) recs.push(...syn.generate({ seed: s, featureShare: 0.8 }));
+  const eff = S.featureEffects(recs, syn.RATES, S.DEFAULTS);
+  assert.ok(Math.abs(eff.us.effect - syn.EFFECT.us) < 0.06, `us ${eff.us.effect}`);
+  assert.ok(Math.abs(eff.damaged.effect - syn.EFFECT.damaged) < 0.06, `damaged ${eff.damaged.effect}`);
+  assert.ok(eff.us.rate > 0.05 && eff.us.rate < 0.2);
+  const none = S.featureEffects(market(40), rates, S.DEFAULTS);
+  assert.equal(none.us.effect, 0, 'məlumat yoxdursa, düzəliş yoxdur');
+});
+
+test('estimate: Amerika maşını üçün oxşar elan azdırsa, hökm verilir, amma xəbərdarlıqla', () => {
+  const pool = market(80).map((r) => Object.assign(r, { market: 'eu', damaged: false }));
+  const fair = 30000 * Math.pow(0.988, 14.5);
+  const t = { id: 't', key: 'toyota prius', year: 2016, km: 145000, engine: 1.8, price: Math.round(fair * 0.75), cur: 'AZN', market: 'us' };
+  const e = S.estimate(t, pool, rates);
+  assert.ok(e.ok);
+  assert.equal(e.relaxed, true);
+  assert.ok(e.warnings.some((w) => w.kind === 'usFew'));
+  const kinds = S.flags(t, pool, e).map((f) => f.kind);
+  assert.ok(kinds.includes('usFew') && kinds.includes('usMarket'));
+});
+
+test('estimate: kifayət qədər Amerika elanı varsa, xəbərdarlıq yoxdur və onlarla müqayisə olunur', () => {
+  const pool = market(80).map((r, i) => Object.assign(r, i % 3 === 0 ? { market: 'us', price: Math.round(r.price * 0.75) } : { market: 'eu' }));
+  const fair = 30000 * Math.pow(0.988, 14.5) * 0.75;
+  const t = { id: 't', key: 'toyota prius', year: 2016, km: 145000, engine: 1.8, price: Math.round(fair), cur: 'AZN', market: 'us' };
+  const e = S.estimate(t, pool, rates);
+  assert.ok(e.ok);
+  assert.equal(e.relaxed, false);
+  assert.equal(e.warnings.length, 0);
+  assert.equal(e.verdict, 'normal');
+});
+
+test('flags: vuruq və çox sahib', () => {
+  const t = { id: 't', key: 'k', year: 2020, km: 60000, price: 1, cur: 'AZN', damaged: true, owners: 3 };
+  const kinds = S.flags(t, [t], null, Date.UTC(2026, 0, 1)).map((f) => f.kind);
+  assert.ok(kinds.includes('damaged'));
+  assert.ok(kinds.includes('owners'));
+  assert.ok(!S.flags(Object.assign({}, t, { owners: 2, damaged: false }), [t], null).some((f) => f.kind === 'owners' || f.kind === 'damaged'));
+});
+
+test('solveN 4×4 sistemi həll edir', () => {
+  const A = [[4, 1, 0, 0], [1, 3, 1, 0], [0, 1, 2, 1], [0, 0, 1, 5]];
+  const x = [1, -2, 3, 0.5];
+  const y = A.map((row) => row.reduce((s, a, j) => s + a * x[j], 0));
+  S.solveN(A, y).forEach((v, i) => assert.ok(Math.abs(v - x[i]) < 1e-9));
+  assert.equal(S.solveN([[1, 2], [2, 4]], [1, 2]), null, 'tək həll yoxdursa, null');
+});
+
+test('nearest: oxşar elanları hədəfə yaxınlığa görə sıralayır', () => {
+  const pool = market(80);
+  const t = { id: 't', key: 'toyota prius', year: 2016, km: 145000, engine: 1.8, price: 25000, cur: 'AZN' };
+  const list = S.nearest(t, pool, rates);
+  assert.ok(list.length >= 5);
+  const d = (r) => Math.abs(r.year - t.year) + Math.abs(r.km - t.km) / 30000;
+  for (let i = 1; i < list.length; i++) assert.ok(d(list[i - 1]) <= d(list[i]) + 1e-9);
+});

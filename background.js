@@ -82,7 +82,7 @@ chrome.runtime.onInstalled.addListener((details) => {
   getRates(true).catch(() => {});
   if (details.reason === 'install') {
     chrome.storage.local.get('settings').then(({ settings }) => {
-      if (!settings) chrome.storage.local.set({ settings: { enabled: true, extraPages: 2, threshold: 7 } });
+      if (!settings) chrome.storage.local.set({ settings: { enabled: true, extraPages: 2, threshold: 7, readDetails: false } });
     });
   }
 });

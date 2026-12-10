@@ -4,7 +4,7 @@
   'use strict';
 
   const $ = (id) => document.getElementById(id);
-  const DEFAULT_SETTINGS = { enabled: true, extraPages: 2, threshold: 7 };
+  const DEFAULT_SETTINGS = { enabled: true, extraPages: 2, threshold: 7, readDetails: false };
 
   async function loadSettings() {
     const { settings } = await chrome.storage.local.get('settings');
@@ -51,10 +51,12 @@
   $('enabled').checked = s.enabled;
   $('extraPages').value = String(s.extraPages);
   $('threshold').value = String(s.threshold);
+  $('readDetails').checked = !!s.readDetails;
   $('thresholdVal').textContent = s.threshold;
 
   $('enabled').addEventListener('change', (e) => save({ enabled: e.target.checked }));
   $('extraPages').addEventListener('change', (e) => save({ extraPages: +e.target.value }));
+  $('readDetails').addEventListener('change', (e) => save({ readDetails: e.target.checked }));
   $('threshold').addEventListener('input', (e) => {
     $('thresholdVal').textContent = e.target.value;
     save({ threshold: +e.target.value });

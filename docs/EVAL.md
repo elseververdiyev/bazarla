@@ -105,5 +105,54 @@ current                  MdAPE 7.61%  MAPE 13.59%  əhatə 67.8%  MdAPE* 4.60%  
   sonrakı mərhələlərdə (bilinməyən xüsusiyyətlər, satış siqnalı) istifadə olunur.
 - Yaddaş: 180 gündən köhnə qeydlər silinir (izləmə siyahısındakılar istisna).
 
+## Mərhələ 4: elanın xüsusiyyətləri
+
+Sintetik məlumatda xüsusiyyətlər elanların 35%-ində məlumdur (elan səhifəsi oxunubsa).
+`m2` — Mərhələ 2-nin yekunu (xüsusiyyətlər nəzərə alınmır).
+
+`node scripts/eval.js --synthetic --variant=v1,m2,current+featureAdjust=false,current+unknownWeight=1,current`
+
+```
+v1                       MdAPE 7.56%  MAPE 13.29%  əhatə 71.0%  MdAPE* 4.89%  │ ortaq: MdAPE 7.53%  MdAPE* 4.82%
+m2                       MdAPE 7.61%  MAPE 13.59%  əhatə 67.8%  MdAPE* 4.60%  │ ortaq: MdAPE 7.60%  MdAPE* 4.58%
+current+featureAdjust=false MdAPE 7.55%  MAPE 13.52%  əhatə 67.0%  MdAPE* 4.53%  │ ortaq: MdAPE 7.56%  MdAPE* 4.54%
+current+unknownWeight=1  MdAPE 6.89%  MAPE 12.02%  əhatə 66.6%  MdAPE* 3.98%  │ ortaq: MdAPE 6.91%  MdAPE* 4.00%
+current                  MdAPE 6.87%  MAPE 12.02%  əhatə 66.8%  MdAPE* 3.99%  │ ortaq: MdAPE 6.88%  MdAPE* 4.00%
+(ortaq: bütün variantların hökm verdiyi 3046 elan)
+```
+
+"Oxşar elanların səhifələrini də oxu" ayarı yandırılanda daha çox elanın xüsusiyyəti məlum olur. Bunu
+`--featureShare=0.8` ilə yoxladıq:
+
+```
+v1                       MdAPE 7.56%  MAPE 13.29%  əhatə 71.0%  MdAPE* 4.89%  │ ortaq: MdAPE 7.52%  MdAPE* 4.81%
+m2                       MdAPE 7.61%  MAPE 13.59%  əhatə 67.8%  MdAPE* 4.60%  │ ortaq: MdAPE 7.59%  MdAPE* 4.53%
+current+featureAdjust=false MdAPE 7.40%  MAPE 13.21%  əhatə 62.7%  MdAPE* 4.32%  │ ortaq: MdAPE 7.41%  MdAPE* 4.34%
+current                  MdAPE 6.00%  MAPE 9.27%  əhatə 62.7%  MdAPE* 3.27%  │ ortaq: MdAPE 6.00%  MdAPE* 3.27%
+(ortaq: bütün variantların hökm verdiyi 2838 elan)
+```
+
+| Dəyişiklik | Nəticə (35% məlum) | Qərar |
+|---|---|---|
+| Sərt filtr (yeni, yanacaq, Amerika bazarı, vuruq) + bilinməyənə ×0.7 çəki | MdAPE 7.61% → 7.55%, MdAPE\* 4.60% → 4.53%, əhatə −0.8 | saxlanıldı |
+| Bilinməyən çəki: 0.3 / 0.5 / 0.7 / 0.85 / 1 | 0.5–1 arasında fərq 0.05 faiz bəndindən azdır | **0.7** (plandakı kimi) |
+| Amerika/vuruqlu hədəf üçün uyğun elan azdırsa, filtrsiz hökm + xəbərdarlıq | 80% məlum olanda əhatə 55.8% → 62.5% | saxlanıldı (planın tələbi) |
+| Xüsusiyyətin təsirini ayrı-ayrı öyrənib düzəliş (orta pay ilə) | MdAPE 7.50% → 7.43%, amma MdAPE\* 4.44% → 4.92% | geri qaytarıldı |
+| Təsirləri birlikdə (reqressiya), bilinməyən = orta pay | MdAPE\* yenə pisləşdi (4.44% → 4.55%) | geri qaytarıldı |
+| **Təsirləri birlikdə, bilinməyən = ən çox rast gəlinən hal** (`featureAdjust`) | MdAPE 7.55% → 6.87%, MdAPE\* 4.53% → 3.99%, MAPE 13.5% → 12.0% | **saxlanıldı** |
+| Bilinməyən hədəf üçün Amerika/vuruqlu oxşar elanın çəkisini azaltmaq (`atypicalWeight`) | `featureAdjust`-dan əvvəl 0.1–0.2 kömək edirdi, sonra fərq yoxdur | söndürüldü (1) |
+
+**Yekun:** MdAPE 7.61% → **6.87%**, MdAPE\* 4.60% → **3.99%**, əhatə 67.8% → 66.8%.
+Elan səhifələri oxunanda (80% məlum): MdAPE **6.00%**, MdAPE\* **3.27%**, amma əhatə 62.7% (yanacaq və "yeni" filtri bəzi elanları müqayisəsiz qoyur).
+
+`featureAdjust` necə işləyir: hər model daxilində il/yürüş düzəlişindən sonrakı qalıqlar Amerika bazarı, vuruq və
+rəng göstəricilərinə görə birlikdə reqressiya olunur (Amerika maşınları daha tez-tez vuruqlu olur: ayrı-ayrı
+hesablasaq, eyni təsir iki dəfə sayılır). Hər qrupda ən azı 5 məlum elan yoxdursa, təsir 0 sayılır.
+Bilinməyən xüsusiyyət "tipik" hal sayılır (Amerika olmayan, vuruqsuz): median metrik üçün tipik maşını düzgün
+qiymətləndirmək ortalamadan daha vacibdir.
+
+**Diqqət:** sintetik generatorda bu təsirlər (−25%, −22%, −5%) məlumdur, ona görə nəticə real bazarda bu qədər
+yaxşı olmaya bilər. Real ixracda `--variant=current,current+featureAdjust=false` ilə yoxlamaq lazımdır.
+
 Real ixracla ölçmə hələ edilməyib: popup-dakı "Məlumatı ixrac et (JSON)" düyməsi ilə fayl alıb
 `node scripts/eval.js <fayl> --variant=v1,current` işlətmək lazımdır.

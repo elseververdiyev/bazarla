@@ -23,6 +23,10 @@ const MODELS = {
   camry: { title: 'Toyota Camry', base: 38000, ref: 2017, engines: [2.5, 3.5], years: [2012, 2022], n: 40 },
 };
 
+function pickMarket(r) {
+  return ['Avropa', 'Koreya', 'Dubay', 'Rəsmi diler', 'Avropa'][Math.floor(r() * 5)];
+}
+
 function fairPrice(m, year, km) {
   return m.base * Math.pow(1.085, year - m.ref) * Math.pow(0.988, (km - 100000) / 1e4);
 }
@@ -48,7 +52,11 @@ function listings() {
         cur = 'USD';
         price = Math.round(price / 1.7 / 100) * 100;
       }
-      out.push({ id: String(id++), model: k, title: m.title, year, km, engine, price, cur, city: CITIES[i % 6], when: WHEN[i % 6], hue: Math.floor(r() * 360) });
+      const us = r() < 0.12;
+      const damaged = us ? r() < 0.4 : r() < 0.06;
+      if (us) price = Math.round((price * 0.76) / 100) * 100;
+      if (damaged) price = Math.round((price * 0.8) / 100) * 100;
+      out.push({ id: String(id++), model: k, title: m.title, year, km, engine, price, cur, city: CITIES[i % 6], when: WHEN[i % 6], hue: Math.floor(r() * 360), market: us ? 'Amerika' : pickMarket(r), damaged, owners: 1 + Math.floor(r() * r() * 4) });
     }
   }
   // Əsas ekranda müxtəlif hökmlər görünsün deyə ilk kartları əl ilə qururuq.
@@ -221,6 +229,10 @@ function detailPage(id) {
           ${prop('Yürüş', `${fmt(l.km)} km`)}
           ${prop('Sürətlər qutusu', 'Variator')}
           ${prop('Ötürücü', 'Ön')}
+          ${prop('Yeni', 'Xeyr')}
+          ${prop('Sahiblər', l.owners || 1)}
+          ${prop('Vəziyyəti', l.damaged ? 'Vuruğu var, rənglənib' : 'Vuruğu yoxdur, rənglənməyib')}
+          ${prop('Hansı bazar üçün yığılıb', l.market || 'Avropa')}
         </div>
         <div class="desc">Maşın səliqəli saxlanılıb, bütün servisləri vaxtında olunub. Real alıcıya güzəşt ediləcək. (Demo mətn.)</div>
       </div>

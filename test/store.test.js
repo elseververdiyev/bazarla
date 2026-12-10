@@ -53,3 +53,27 @@ test('prune say limitini aşanda ən köhnələri silir', () => {
   assert.ok(out.x0);
   assert.ok(!out['x' + (ST.MAX_RECORDS + 3)]);
 });
+
+test('mergeRecord: elan səhifəsinin xüsusiyyətləri siyahı kartı ilə silinmir', () => {
+  const fromDetail = ST.mergeRecord(null, { id: '1', price: 20000, cur: 'AZN', km: 100000, market: 'us', damaged: false, fuel: 'hybrid', owners: 2, hp: 99, detailAt: 50 }, 100);
+  const fromCard = ST.mergeRecord(fromDetail, { id: '1', price: 20000, cur: 'AZN', km: 100000, market: undefined, damaged: null, fuel: '' }, 200);
+  assert.equal(fromCard.market, 'us');
+  assert.equal(fromCard.damaged, false, 'false dəyəri də saxlanılır');
+  assert.equal(fromCard.fuel, 'hybrid');
+  assert.equal(fromCard.owners, 2);
+  assert.equal(fromCard.hp, 99);
+  assert.equal(fromCard.detailAt, 50);
+  const updated = ST.mergeRecord(fromCard, { id: '1', price: 20000, cur: 'AZN', damaged: true }, 300);
+  assert.equal(updated.damaged, true, 'yeni məlum dəyər köhnəni əvəz edir');
+});
+
+test('exportData xüsusiyyətləri də ixrac edir', () => {
+  const d = ST.exportData({ 1: { id: '1', key: 'k', market: 'us', damaged: true, isNew: false } }, null, 0);
+  assert.equal(d.listings[0].market, 'us');
+  assert.equal(d.listings[0].damaged, true);
+  assert.equal(d.listings[0].isNew, false);
+});
+
+test('patchMany chrome olmadan da yüklənir (funksiya mövcuddur)', () => {
+  assert.equal(typeof ST.patchMany, 'function');
+});

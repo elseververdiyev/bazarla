@@ -1,7 +1,8 @@
 // Bazarla — modelin dəqiqliyini ölçür (leave-one-out).
 //
 //   node scripts/eval.js <export.json> [--variant=current] [--usd=1.7 --eur=1.9] [--json]
-//   node scripts/eval.js --synthetic [--seeds=5] [--variant=v1,current]
+//   node scripts/eval.js --synthetic [--seeds=10] [--featureShare=0.35] [--variant=v1,current]
+//   Variantın parametrlərini dəyişmək: --variant=current,current+unknownWeight=0.5
 //
 // Hər qeyd üçün qalan qeydlərlə bazar qiyməti hesablanır və elanın öz qiyməti ilə müqayisə olunur.
 // Qeyd yalnız o vaxt məlum olan elanlarla qiymətləndirilir: "indi" = qeydin son görülmə vaxtı,
@@ -21,7 +22,7 @@ const S = require('../lib/stats.js');
 
 // Müqayisə üçün variantlar: stats.js-ə ötürülən opts.
 // "current" — kodun hazırkı standart ayarları; "v1" — ilk versiyanın üsulu.
-const V1 = { maxAgeDays: Infinity, ageTau: Infinity, staleFallback: false, dedupe: false };
+const V1 = { maxAgeDays: Infinity, ageTau: Infinity, staleFallback: false, dedupe: false, features: false };
 const VARIANTS = {
   current: {},
   v1: V1,
@@ -30,6 +31,8 @@ const VARIANTS = {
   'm2-age-fallback': Object.assign({}, V1, { maxAgeDays: 120, staleFallback: true }),
   'm2-age60': Object.assign({}, V1, { maxAgeDays: 120, ageTau: 60 }),
   'm2-dedupe': Object.assign({}, V1, { dedupe: true }),
+  // Mərhələ 4: xüsusiyyətlər olmadan (Mərhələ 2-nin yekunu)
+  m2: { features: false },
 };
 VARIANTS.baseline = VARIANTS.v1;
 
@@ -117,6 +120,7 @@ function parseArgs(argv) {
     else if (m[1] === 'synthetic') args.synthetic = true;
     else if (m[1] === 'json') args.json = true;
     else if (m[1] === 'top') args.top = +m[2];
+    else if (m[1] === 'featureShare') args.featureShare = +m[2];
     else throw new Error(`Naməlum parametr: ${a}`);
   }
   return args;
@@ -143,7 +147,8 @@ function datasets(args) {
   if (args.synthetic) {
     const syn = require('../test/fixtures/synthetic.js');
     const out = [];
-    for (let s = 1; s <= args.seeds; s++) out.push({ name: `sintetik #${s}`, listings: syn.generate({ seed: s }), rates: syn.RATES });
+    const gen = args.featureShare != null ? { featureShare: args.featureShare } : {};
+    for (let s = 1; s <= args.seeds; s++) out.push({ name: `sintetik #${s}`, listings: syn.generate(Object.assign({ seed: s }, gen)), rates: syn.RATES });
     return out;
   }
   if (!args.files.length) throw new Error('İxrac faylını göstərin və ya --synthetic yazın.');
